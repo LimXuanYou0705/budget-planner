@@ -17,7 +17,6 @@ import {
   PanResponder,
   FlatList,
   BackHandler,
-  Alert,
   Switch,
   useColorScheme,
 } from 'react-native';
@@ -27,6 +26,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Paths } from 'expo-file-system';
+import { StorageAccessFramework, writeAsStringAsync } from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
@@ -359,16 +359,15 @@ function MonthBar({ month, setMonth }: { month: number; setMonth: (m: number) =>
   const atNow = month >= now;
   return (
     <View style={styles.monthBar}>
-      <PressableScale onPress={() => setMonth(month - 1)} style={styles.monthBtn}>
-        <Ionicons name="chevron-back" size={18} color={C.primary} />
+      <PressableScale onPress={() => setMonth(month - 1)} style={styles.dayNavBtn}>
+        <Ionicons name="chevron-back" size={20} color={C.primary} />
       </PressableScale>
-      <Pressable onPress={() => setPick(true)} style={styles.monthLabelBtn}>
-        <Ionicons name="calendar-outline" size={15} color={C.primary} />
+      <Pressable onPress={() => setPick(true)} style={styles.monthLabelBtn} hitSlop={10}>
         <Text style={styles.monthLabel}>{label}</Text>
-        <Ionicons name="chevron-down" size={14} color={C.muted} />
+        <Ionicons name="chevron-down" size={12} color={C.faint} />
       </Pressable>
-      <PressableScale onPress={() => { if (!atNow) setMonth(month + 1); }} style={[styles.monthBtn, atNow && { opacity: 0.3 }]}>
-        <Ionicons name="chevron-forward" size={18} color={C.primary} />
+      <PressableScale onPress={() => { if (!atNow) setMonth(month + 1); }} style={[styles.dayNavBtn, atNow && { opacity: 0.35 }]}>
+        <Ionicons name="chevron-forward" size={20} color={C.primary} />
       </PressableScale>
       <MonthPickerSheet visible={pick} month={month} onClose={() => setPick(false)} onPick={(m) => { setPick(false); setMonth(m); }} />
     </View>
@@ -435,7 +434,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
         <PressableScale onPress={() => setViewDate(viewDate - 86400000)} style={styles.dayNavBtn}>
           <Ionicons name="chevron-back" size={20} color={C.primary} />
         </PressableScale>
-        <View style={styles.flex}><DateField value={viewDate} onChange={setViewDate} /></View>
+        <View style={styles.flex}><DateField value={viewDate} onChange={setViewDate} hero /></View>
         <PressableScale onPress={() => { if (!isToday) setViewDate(viewDate + 86400000); }} style={[styles.dayNavBtn, isToday && { opacity: 0.35 }]}>
           <Ionicons name="chevron-forward" size={20} color={C.primary} />
         </PressableScale>
@@ -511,16 +510,16 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
         </LinearGradient>
       )}
 
-      <View style={styles.quickRow}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickRow}>
         {actions.map((q) => (
           <PressableScale key={q.label} onPress={q.on} style={styles.quick}>
             <View style={styles.quickIc}>
               <Ionicons name={q.icon} size={20} color={C.primary} />
             </View>
-            <Text style={styles.quickT}>{q.label}</Text>
+            <Text style={styles.quickT} numberOfLines={1}>{q.label}</Text>
           </PressableScale>
         ))}
-      </View>
+      </ScrollView>
 
       <SectionHeader title={isToday ? "Today's records" : 'Records'} />
       {dayTxns.length > 0 ? (
@@ -531,16 +530,11 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
             <View style={styles.flex} />
             <Text style={styles.daySummaryCount}>{dayTxns.length} record{dayTxns.length === 1 ? '' : 's'}</Text>
           </View>
-          <Card>
-            {dayTxns.map((t, i) => (
-              <View key={t.id}>
-                {i > 0 ? <View style={styles.txnSep} /> : null}
-                <Pressable onPress={() => { tick(); openTxn(t.id); }}>
-                  <TxnRow t={t} categories={state.categories} showDate={false} />
-                </Pressable>
-              </View>
-            ))}
-          </Card>
+          {dayTxns.map((t) => (
+            <PressableScale key={t.id} onPress={() => { tick(); openTxn(t.id); }} style={[styles.recordCard, shadow.sm]}>
+              <TxnRow t={t} categories={state.categories} showDate={false} />
+            </PressableScale>
+          ))}
         </>
       ) : (
         <Card style={{ paddingVertical: 8 }}>
@@ -804,7 +798,7 @@ function AmountField({ value, onChangeText, placeholder = '0', label, big, suffi
 // A tappable date field that opens a month calendar. Default is today; past days are
 // freely selectable, future days are disabled (you can't log tomorrow's spending).
 // `compact` renders a slim inline pill (for the Add screen) instead of a full-width row.
-function DateField({ value, onChange, compact }: { value: number; onChange: (ts: number) => void; compact?: boolean }) {
+function DateField({ value, onChange, compact, hero }: { value: number; onChange: (ts: number) => void; compact?: boolean; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const WDS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -824,6 +818,11 @@ function DateField({ value, onChange, compact }: { value: number; onChange: (ts:
   const labelText = diff === 0 ? 'Today' : diff === -1 ? 'Yesterday'
     : compact ? `${sd.getDate()} ${SHORT[sd.getMonth()]}` // short form for inline pill
               : `${WDS[sd.getDay()]}, ${sd.getDate()} ${SHORT[sd.getMonth()]} ${sd.getFullYear()}`;
+  // hero variant (home day-navigator): borderless, centered, two lines — a friendly
+  // title (Today / Yesterday / weekday) over the full date.
+  const WD_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const heroTitle = diff === 0 ? 'Today' : diff === -1 ? 'Yesterday' : WD_FULL[sd.getDay()];
+  const heroSub = `${sd.getDate()} ${MONTHS[sd.getMonth()]} ${sd.getFullYear()}`;
 
   const daysInMonth = new Date(vy, vm + 1, 0).getDate();
   const firstWd = new Date(vy, vm, 1).getDay();
@@ -842,7 +841,15 @@ function DateField({ value, onChange, compact }: { value: number; onChange: (ts:
 
   return (
     <>
-      {compact ? (
+      {hero ? (
+        <Pressable onPress={() => setOpen(true)} style={styles.dateHero} hitSlop={10}>
+          <Text style={styles.dateHeroTitle}>{heroTitle}</Text>
+          <View style={styles.dateHeroSubRow}>
+            <Text style={styles.dateHeroSub}>{heroSub}</Text>
+            <Ionicons name="chevron-down" size={12} color={C.faint} />
+          </View>
+        </Pressable>
+      ) : compact ? (
         <Pressable onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11 }}>
           <Ionicons name="calendar-outline" size={15} color={C.primary} />
           <Text style={{ color: C.ink, fontWeight: '700', fontSize: 13.5 }} numberOfLines={1}>{labelText}</Text>
@@ -1316,30 +1323,43 @@ function InsightsScreen({ month, setMonth }: any) {
 
 function ProfileScreen({ openIncome }: any) {
   const { state, dispatch } = useStore();
+  const dialog = useDialog();
   const [histOpen, setHistOpen] = useState(false);
   const { mode, setMode } = useContext(ThemeCtx);
   const confirmReset = () =>
-    Alert.alert('Reset all data?', 'This permanently clears your income, categories and transactions.', [
+    dialog('Reset all data?', 'This permanently clears your income, categories and transactions.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Reset', style: 'destructive', onPress: () => dispatch({ type: 'reset' }) },
     ]);
 
-  // Write the backup to a real .json file and open the share sheet (Drive, email, etc.).
+  // Save the backup as a real .json file. On Android we use the Storage Access
+  // Framework so the user can drop it straight into a real folder (Downloads, etc.);
+  // on iOS we hand it to the share sheet (Save to Files / iCloud).
   const saveBackupFile = async (json: string) => {
+    const d = new Date();
+    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const fileName = `budget-planner-backup-${stamp}`;
     try {
-      const d = new Date();
-      const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const file = new File(Paths.document, `budget-planner-backup-${stamp}.json`);
-      if (file.exists) file.delete();
-      file.create();
-      file.write(json);
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save your budget backup' });
+      if (Platform.OS === 'android') {
+        // Ask the user to pick a folder (Downloads, etc.), then write the file into it.
+        const perm = await StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!perm.granted) return; // folder picker cancelled
+        const uri = await StorageAccessFramework.createFileAsync(perm.directoryUri, fileName, 'application/json');
+        await writeAsStringAsync(uri, json);
+        dialog('Backup saved', `${fileName}.json was saved to the folder you picked.`);
       } else {
-        Alert.alert('Backup saved', 'Saved to:\n' + file.uri);
+        const file = new File(Paths.document, `${fileName}.json`);
+        if (file.exists) file.delete();
+        file.create();
+        file.write(json);
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Save your budget backup' });
+        } else {
+          dialog('Backup saved', 'Saved to:\n' + file.uri);
+        }
       }
     } catch (e: any) {
-      Alert.alert('Backup failed', 'Error: ' + String(e?.message ?? e));
+      dialog('Backup failed', 'Error: ' + String(e?.message ?? e));
     }
   };
 
@@ -1350,7 +1370,7 @@ function ProfileScreen({ openIncome }: any) {
     try {
       const json = JSON.stringify({ ...state, version: 2 }, null, 2);
       await Clipboard.setStringAsync(json);
-      Alert.alert(
+      dialog(
         'Backup copied',
         'Your backup is on the clipboard. Paste it somewhere safe — Notes, an email to yourself, or Google Drive — so you can restore it later.',
         [
@@ -1359,7 +1379,7 @@ function ProfileScreen({ openIncome }: any) {
         ],
       );
     } catch (e: any) {
-      Alert.alert('Backup failed', 'Error: ' + String(e?.message ?? e));
+      dialog('Backup failed', 'Error: ' + String(e?.message ?? e));
     }
   };
 
@@ -1369,7 +1389,7 @@ function ProfileScreen({ openIncome }: any) {
     try {
       parsed = JSON.parse(raw.trim());
     } catch {
-      Alert.alert('Restore failed', "That backup couldn't be read. Make sure it's the complete backup you saved.");
+      dialog('Restore failed', "That backup couldn't be read. Make sure it's the complete backup you saved.");
       return;
     }
     const looksLikeBackup =
@@ -1379,10 +1399,10 @@ function ProfileScreen({ openIncome }: any) {
         Array.isArray(parsed.categories) ||
         Array.isArray(parsed.goals));
     if (!looksLikeBackup) {
-      Alert.alert('Not a backup', 'That does not look like a Budget Planner backup.');
+      dialog('Not a backup', 'That does not look like a Budget Planner backup.');
       return;
     }
-    Alert.alert('Restore backup?', 'This replaces all of your current data with the backup. This cannot be undone.', [
+    dialog('Restore backup?', 'This replaces all of your current data with the backup. This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Restore', style: 'destructive', onPress: () => dispatch({ type: 'importState', raw: parsed }) },
     ]);
@@ -1393,12 +1413,12 @@ function ProfileScreen({ openIncome }: any) {
     try {
       const text = await Clipboard.getStringAsync();
       if (!text || !text.trim()) {
-        Alert.alert('Nothing to restore', 'First copy your backup text: open the backup you saved, copy all of it, then try again.');
+        dialog('Nothing to restore', 'First copy your backup text: open the backup you saved, copy all of it, then try again.');
         return;
       }
       applyRestore(text);
     } catch (e: any) {
-      Alert.alert('Restore failed', 'Error: ' + String(e?.message ?? e));
+      dialog('Restore failed', 'Error: ' + String(e?.message ?? e));
     }
   };
 
@@ -1415,7 +1435,7 @@ function ProfileScreen({ openIncome }: any) {
       catch { try { content = picked.textSync(); } catch {} }
       try { if (local.exists) local.delete(); } catch {}
       if (!content) {
-        Alert.alert('Could not read that file', 'Reading a picked file is blocked in Expo Go — it works in the installed app. For now, copy your backup and use "Paste from clipboard".', [
+        dialog('Could not read that file', 'Reading a picked file is blocked in Expo Go — it works in the installed app. For now, copy your backup and use "Paste from clipboard".', [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Paste from clipboard', onPress: restoreFromClipboard },
         ]);
@@ -1423,13 +1443,13 @@ function ProfileScreen({ openIncome }: any) {
       }
       applyRestore(content);
     } catch (e: any) {
-      Alert.alert('Restore failed', 'Error: ' + String(e?.message ?? e));
+      dialog('Restore failed', 'Error: ' + String(e?.message ?? e));
     }
   };
 
   // "Restore data" lets the user choose where their backup lives.
   const importData = () => {
-    Alert.alert('Restore backup', 'Where is your backup?', [
+    dialog('Restore backup', 'Where is your backup?', [
       { text: 'Pick a file', onPress: restoreFromFile },
       { text: 'Paste from clipboard', onPress: restoreFromClipboard },
       { text: 'Cancel', style: 'cancel' },
@@ -1606,6 +1626,7 @@ function SheetShell({ visible, onClose, children }: any) {
 // Income history — review / add / edit / delete dated income changes.
 function IncomeHistorySheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { state, dispatch } = useStore();
+  const dialog = useDialog();
   const [editMonth, setEditMonth] = useState<number | null>(null); // original month being edited; null = new
   const [month, setMonth] = useState(monthKey(Date.now()));        // effective-from month for the form
   const [mode, setMode] = useState<'net' | 'gross'>('net');
@@ -1641,7 +1662,7 @@ function IncomeHistorySheet({ visible, onClose }: { visible: boolean; onClose: (
   };
 
   const removeEntry = (m: number) =>
-    Alert.alert('Delete this income change?', `${mLabel(m)} will be removed. Months that relied on it fall back to the previous change.`, [
+    dialog('Delete this income change?', `${mLabel(m)} will be removed. Months that relied on it fall back to the previous change.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => { if (editMonth === m) resetForm(); dispatch({ type: 'deleteIncomeEntry', month: m }); } },
     ]);
@@ -1826,6 +1847,7 @@ function IncomeSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
 
 function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string }; onClose: () => void }) {
   const { state, dispatch } = useStore();
+  const dialog = useDialog();
   const editing = sheet.editId ? state.categories.find((c) => c.id === sheet.editId) : null;
   const [name, setName] = useState('');
   const [budget, setBudget] = useState('');
@@ -1851,7 +1873,7 @@ function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: st
   };
   const remove = () => {
     if (!editing) return;
-    Alert.alert(
+    dialog(
       'Delete category?',
       `"${editing.name}" will be removed. Its transactions are kept but become uncategorized.`,
       [
@@ -1989,6 +2011,7 @@ function ContributeSheet({ goalId, month, onClose, openEdit }: { goalId: string 
 /* ───────────────────────── goals ───────────────────────── */
 function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string }; onClose: () => void }) {
   const { state, dispatch } = useStore();
+  const dialog = useDialog();
   const editing = sheet.editId ? state.goals.find((g) => g.id === sheet.editId) : null;
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
@@ -2022,7 +2045,7 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
   };
   const remove = () => {
     if (!editing) return;
-    Alert.alert('Delete goal?', `"${editing.name}" will be removed.`, [
+    dialog('Delete goal?', `"${editing.name}" will be removed.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => { dispatch({ type: 'deleteGoal', id: editing.id }); onClose(); } },
     ]);
@@ -2091,6 +2114,7 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
 /* ───────────────────────── recurring ───────────────────────── */
 function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string }; onClose: () => void }) {
   const { state, dispatch } = useStore();
+  const dialog = useDialog();
   const editing = sheet.editId ? state.recurring.find((r) => r.id === sheet.editId) : null;
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
@@ -2127,7 +2151,7 @@ function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: s
   };
   const remove = () => {
     if (!editing) return;
-    Alert.alert('Delete recurring?', `"${editing.name}" will stop auto-posting. Past transactions are kept.`, [
+    dialog('Delete recurring?', `"${editing.name}" will stop auto-posting. Past transactions are kept.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => { dispatch({ type: 'deleteRecurring', id: editing.id }); onClose(); } },
     ]);
@@ -2232,6 +2256,7 @@ function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: s
 /* ───────────────────────── transactions ───────────────────────── */
 function TransactionsScreen({ go, openTxn }: any) {
   const { state, dispatch } = useStore();
+  const dialog = useDialog();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'expense' | 'income'>('all');
   const filtered = useMemo(() => {
@@ -2244,7 +2269,7 @@ function TransactionsScreen({ go, openTxn }: any) {
     });
   }, [state.transactions, state.categories, query, filter]);
   const del = (t: Txn) =>
-    Alert.alert(
+    dialog(
       'Delete transaction?',
       `${t.type === 'income' ? '+' : '-'}RM${money(t.amount)}${t.note ? ' · ' + t.note : ''}`,
       [
@@ -2377,6 +2402,7 @@ function TransactionsScreen({ go, openTxn }: any) {
 /* ───────────────────────── edit transaction ───────────────────────── */
 function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => void }) {
   const { state, dispatch } = useStore();
+  const dialog = useDialog();
   const txn = txnId ? state.transactions.find((t) => t.id === txnId) : null;
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<'expense' | 'income'>('expense');
@@ -2406,7 +2432,7 @@ function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => voi
   };
   const del = () => {
     if (!txn) return;
-    Alert.alert('Delete transaction?', `${type === 'income' ? '+' : '-'}RM${money(amt ?? txn.amount)}`, [
+    dialog('Delete transaction?', `${type === 'income' ? '+' : '-'}RM${money(amt ?? txn.amount)}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => { dispatch({ type: 'deleteTransaction', id: txn.id }); onClose(); } },
     ]);
@@ -2520,6 +2546,71 @@ function WelcomeSheet({ visible, onClose, onSetup }: { visible: boolean; onClose
   );
 }
 
+/* ───────────────────────── custom dialog (replaces native Alert) ───────────────────────── */
+type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void };
+const DialogCtx = createContext<(title: string, message?: string, buttons?: DialogButton[]) => void>(() => {});
+function useDialog() { return useContext(DialogCtx); }
+
+// App-wide confirm/alert modal. Mirrors Alert.alert's (title, message, buttons) API so the
+// call sites read the same, but renders our themed centered card instead of the OS popup.
+function DialogProvider({ children }: { children: React.ReactNode }) {
+  const [cfg, setCfg] = useState<{ title: string; message?: string; buttons: DialogButton[] } | null>(null);
+  const [open, setOpen] = useState(false);
+  const show = (title: string, message?: string, buttons?: DialogButton[]) => {
+    setCfg({ title, message, buttons: buttons && buttons.length ? buttons : [{ text: 'OK' }] });
+    setOpen(true);
+  };
+  // Close, then run the action. We only hide (keep cfg) so the card keeps its content
+  // through the fade-out; an action that opens another dialog re-opens with fresh cfg.
+  const run = (b: DialogButton) => { setOpen(false); b.onPress?.(); };
+  // A "dismiss" button is Cancel, or any plain button with no action (e.g. OK / Done).
+  const isDismiss = (b: DialogButton) => b.style === 'cancel' || (!b.onPress && b.style !== 'destructive');
+  const dismiss = () => run(cfg?.buttons.find(isDismiss) ?? { text: '' });
+  // Real actions on top, the dismiss/Cancel option last.
+  const ordered = cfg ? [...cfg.buttons.filter((b) => !isDismiss(b)), ...cfg.buttons.filter(isDismiss)] : [];
+  // Two short buttons sit side by side (dismiss left, action right) like a standard
+  // dialog; one button is full-width; 3+ (or long labels) stack so text stays readable.
+  const row = ordered.length === 2 && ordered.every((b) => b.text.length <= 14);
+  const lone = ordered.length === 1;
+  const display = row ? [...ordered].reverse() : ordered;
+
+  return (
+    <DialogCtx.Provider value={show}>
+      {children}
+      <Modal visible={open} transparent animationType="fade" onRequestClose={dismiss} statusBarTranslucent>
+        <Pressable style={styles.centerBackdrop} onPress={dismiss}>
+          <Pressable style={styles.centerCard} onPress={() => {}}>
+            <Text style={styles.dialogTitle}>{cfg?.title}</Text>
+            {cfg?.message ? <Text style={styles.dialogMsg}>{cfg.message}</Text> : null}
+            <View style={row ? styles.dialogRow : styles.dialogBtns}>
+              {display.map((b, i) => {
+                const fx = row ? styles.flex : null;
+                if (b.style === 'destructive') return (
+                  <PressableScale key={i} onPress={() => run(b)} style={[styles.dialogBtn, styles.dialogDanger, fx]}>
+                    <Text style={styles.dialogBtnT}>{b.text}</Text>
+                  </PressableScale>
+                );
+                if (!isDismiss(b) || lone) return (
+                  <PressableScale key={i} onPress={() => run(b)} style={fx}>
+                    <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.dialogBtn}>
+                      <Text style={styles.dialogBtnT}>{b.text}</Text>
+                    </LinearGradient>
+                  </PressableScale>
+                );
+                return (
+                  <PressableScale key={i} onPress={() => run(b)} style={[styles.dialogBtn, styles.dialogNeutral, fx]}>
+                    <Text style={styles.dialogNeutralT}>{b.text}</Text>
+                  </PressableScale>
+                );
+              })}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </DialogCtx.Provider>
+  );
+}
+
 /* ───────────────────────── root ───────────────────────── */
 function Root() {
   const { state, dispatch } = useStore();
@@ -2629,6 +2720,7 @@ function Root() {
   // Architecture, which is why hidden tabs felt "stuck". It also means a data
   // change re-renders one screen instead of all six.
   return (
+    <DialogProvider>
     <View style={styles.app}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <View style={styles.flex}>
@@ -2662,6 +2754,7 @@ function Root() {
       <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} />
       <WelcomeSheet visible={welcome} onClose={finishWelcome} onSetup={() => { finishWelcome(); openIncome(); }} />
     </View>
+    </DialogProvider>
   );
 }
 
@@ -2769,10 +2862,14 @@ const makeStyles = () => StyleSheet.create({
   heroStatL: { color: 'rgba(255,255,255,0.8)', fontSize: 12, fontWeight: '600', marginBottom: 3 },
   heroStatV: { color: '#fff', fontSize: 15, fontWeight: '800' },
 
-  quickRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 16 },
-  quick: { alignItems: 'center', width: '33.333%', marginVertical: 8 },
-  dayNav: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dayNavBtn: { width: 42, height: 42, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, borderWidth: 1, borderColor: C.line },
+  quickRow: { flexDirection: 'row', gap: 16, marginTop: 16, paddingHorizontal: 2, paddingVertical: 2 },
+  quick: { alignItems: 'center', width: 62 },
+  dayNav: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 18 },
+  dayNavBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: C.primarySoft },
+  dateHero: { alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
+  dateHeroTitle: { fontSize: 17, fontWeight: '800', color: C.ink, letterSpacing: -0.2 },
+  dateHeroSubRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
+  dateHeroSub: { fontSize: 12.5, fontWeight: '600', color: C.muted },
   daySummary: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4, paddingTop: 10, paddingBottom: 4 },
   daySummaryAmt: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
   daySummaryCount: { fontSize: 12.5, color: C.muted, fontWeight: '700' },
@@ -2873,7 +2970,8 @@ const makeStyles = () => StyleSheet.create({
   tcAmt: { fontSize: 13.5, fontWeight: '800', color: C.ink },
 
   txnRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9 },
-  txnIc: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  txnIc: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  recordCard: { backgroundColor: C.card, borderRadius: radii.lg, paddingHorizontal: 14, paddingVertical: 4, marginBottom: 10 },
   txnName: { fontSize: 14, fontWeight: '700', color: C.ink },
   txnDate: { fontSize: 12, color: C.muted, fontWeight: '500', marginTop: 2 },
   txnAmt: { fontSize: 14.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
@@ -2931,10 +3029,10 @@ const makeStyles = () => StyleSheet.create({
   goalSub: { fontSize: 12.5, color: C.ink, fontWeight: '700', marginTop: 3 },
   goalPct: { fontSize: 11, fontWeight: '800', marginTop: 8 },
   recSub: { fontSize: 11.5, color: C.muted, fontWeight: '600', marginTop: 2 },
-  monthBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14, marginTop: 2, marginBottom: 14 },
+  monthBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2, marginBottom: 14 },
   monthBtn: { width: 34, height: 34, borderRadius: 11, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', ...shadow.sm },
-  monthLabel: { fontSize: 15, fontWeight: '800', color: C.ink },
-  monthLabelBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 12, backgroundColor: C.card, ...shadow.sm },
+  monthLabel: { fontSize: 17, fontWeight: '800', color: C.ink, letterSpacing: -0.2 },
+  monthLabelBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 4 },
   yearRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18, marginTop: 16, marginBottom: 14 },
   yearLabel: { fontSize: 17, fontWeight: '800', color: C.ink, minWidth: 70, textAlign: 'center' },
   monthGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
@@ -2943,6 +3041,15 @@ const makeStyles = () => StyleSheet.create({
   monthCellT: { fontSize: 13, fontWeight: '700', color: C.ink },
   centerBackdrop: { flex: 1, backgroundColor: 'rgba(24,22,40,0.45)', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
   centerCard: { width: '100%', maxWidth: 360, backgroundColor: C.card, borderRadius: 24, padding: 22, ...shadow.lg },
+  dialogTitle: { fontSize: 19, fontWeight: '800', color: C.ink, letterSpacing: -0.3, textAlign: 'center' },
+  dialogMsg: { fontSize: 14, color: C.inkSoft, fontWeight: '500', lineHeight: 20, textAlign: 'center', marginTop: 8 },
+  dialogBtns: { marginTop: 22, gap: 10 },
+  dialogRow: { flexDirection: 'row', gap: 10, marginTop: 22 },
+  dialogBtn: { borderRadius: radii.md, paddingVertical: 15, alignItems: 'center', justifyContent: 'center' },
+  dialogBtnT: { color: '#fff', fontSize: 15, fontWeight: '800' },
+  dialogDanger: { backgroundColor: C.danger },
+  dialogNeutral: { backgroundColor: C.line },
+  dialogNeutralT: { color: C.inkSoft, fontSize: 15, fontWeight: '800' },
   legendRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
   legendDot: { width: 10, height: 10, borderRadius: 3, marginRight: 9 },
   legendName: { flex: 1, fontSize: 12.5, fontWeight: '600', color: C.inkSoft },
