@@ -1,0 +1,434 @@
+// App state — your real budget data lives here, and is saved on-device with
+// AsyncStorage so it survives closing and reopening the app.
+
+import React, {
+  createContext,
+  useContext,
+  useReducer,
+  useEffect,
+  useState,
+  ReactNode,
+} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+export type TxnType = 'expense' | 'income';
+
+export type Txn = {
+  id: string;
+  amount: number;
+  categoryId: string | null;
+  type: TxnType;
+  note: string;
+  date: number;
+};
+
+export type Category = {
+  id: string;
+  name: string;
+  icon: string;   // MaterialCommunityIcons name (e.g. 'cart', 'gas-station')
+  color: string;
+  budget: number;
+};
+
+export type Goal = {
+  id: string;
+  name: string;
+  icon: string;   // MaterialCommunityIcons name
+  color: string;
+  target: number;        // sen — overall target (optional, 0 = none)
+  monthlyTarget: number; // sen — how much you aim to save each month (0 = none)
+  saved: number;         // sen accumulated so far (carries forward across months)
+  kind: 'savings' | 'sinking'; // sinking = saving up for an annual / one-off bill
+};
+
+// A dated savings contribution toward a goal. Bucketed by month so we can show
+// "saved this month" and reduce that month's left-to-spend.
+export type SavingEntry = {
+  id: string;
+  goalId: string;
+  amount: number; // sen
+  month: number;  // monthKey (year*12 + month) the saving was made in
+};
+
+export type Recurring = {
+  id: string;
+  name: string;
+  amount: number;        // sen
+  type: TxnType;
+  categoryId: string | null;
+  dayOfMonth: number;    // 1–28
+  lastPostedMonth: number | null; // monthKey (year*12+month) last auto-posted
+};
+
+// Income is dated history: each entry takes effect from its month and carries
+// forward until the next change. `income`/`grossSalary` mirror the latest entry
+// (your current income) for convenience; use incomeAt(state, month) for a
+// specific month so past months keep what they actually earned.
+export type IncomeEntry = {
+  month: number;       // monthKey (year*12 + month) this income takes effect from
+  income: number;      // monthly net / take-home (sen)
+  grossSalary: number; // full salary before deductions (sen; 0 when entered as net)
+};
+
+export type State = {
+  income: number;        // current monthly net (mirrors the latest incomeHistory entry)
+  grossSalary: number;   // current gross (mirrors the latest entry; 0 when entered as net)
+  incomeHistory: IncomeEntry[]; // dated income changes, sorted ascending by month
+  categories: Category[];
+  transactions: Txn[];
+  goals: Goal[];
+  recurring: Recurring[];
+  savings: SavingEntry[]; // dated savings contributions toward goals
+  sweepEnabled: boolean;      // auto-move each finished month's leftover into savings
+  sweepGoalId: string | null; // the goal leftover sweeps into (auto-created on first sweep)
+  sweptThrough: number;       // monthKey of the latest month already swept
+};
+
+// starts completely empty — you fill it with your own numbers
+const initialState: State = { income: 0, grossSalary: 0, incomeHistory: [], categories: [], transactions: [], goals: [], recurring: [], savings: [], sweepEnabled: true, sweepGoalId: null, sweptThrough: 0 };
+
+// monthKey: a single comparable integer per calendar month (year*12 + month).
+const mk = (ts: number) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
+
+const STORAGE_KEY = 'budgetPlanner.state.v1';
+
+type Action =
+  | { type: 'hydrate'; state: Partial<State> }
+  | { type: 'setIncome'; month: number; amount: number }
+  | { type: 'setSalary'; month: number; gross: number; net: number }
+  | { type: 'updateIncomeEntry'; oldMonth: number; month: number; income: number; grossSalary: number }
+  | { type: 'deleteIncomeEntry'; month: number }
+  | { type: 'addCategory'; category: Category }
+  | { type: 'updateCategory'; id: string; patch: Partial<Category> }
+  | { type: 'deleteCategory'; id: string }
+  | { type: 'addTransaction'; txn: Txn }
+  | { type: 'updateTransaction'; id: string; patch: Partial<Txn> }
+  | { type: 'deleteTransaction'; id: string }
+  | { type: 'addGoal'; goal: Goal }
+  | { type: 'updateGoal'; id: string; patch: Partial<Goal> }
+  | { type: 'deleteGoal'; id: string }
+  | { type: 'addSaving'; entry: SavingEntry }
+  | { type: 'deleteSaving'; id: string }
+  | { type: 'applySweep'; entries: SavingEntry[]; newGoal: Goal | null; sweptThrough: number }
+  | { type: 'setSweepEnabled'; value: boolean }
+  | { type: 'addRecurring'; rule: Recurring }
+  | { type: 'updateRecurring'; id: string; patch: Partial<Recurring> }
+  | { type: 'deleteRecurring'; id: string }
+  | { type: 'postRecurring'; txns: Txn[]; ids: string[]; month: number }
+  | { type: 'importState'; raw: any }
+  | { type: 'reset' };
+
+// Insert/replace the income entry for a month (one entry per effective-month),
+// keeping the list sorted ascending by month.
+function upsertIncome(history: IncomeEntry[], month: number, income: number, grossSalary: number): IncomeEntry[] {
+  return [...history.filter((e) => e.month !== month), { month, income, grossSalary }].sort((a, b) => a.month - b.month);
+}
+
+// Sync the convenience `income`/`grossSalary` fields to the most recent entry.
+function withCurrentIncome(state: State, history: IncomeEntry[]): State {
+  const latest = history.length ? history[history.length - 1] : null;
+  return { ...state, incomeHistory: history, income: latest ? latest.income : 0, grossSalary: latest ? latest.grossSalary : 0 };
+}
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'hydrate':
+      // merge saved data over defaults so older saves missing new fields still work
+      return { ...initialState, ...action.state };
+    case 'setIncome':
+      return withCurrentIncome(state, upsertIncome(state.incomeHistory, action.month, action.amount, 0));
+    case 'setSalary':
+      return withCurrentIncome(state, upsertIncome(state.incomeHistory, action.month, action.net, action.gross));
+    case 'updateIncomeEntry':
+      return withCurrentIncome(state, upsertIncome(state.incomeHistory.filter((e) => e.month !== action.oldMonth), action.month, action.income, action.grossSalary));
+    case 'deleteIncomeEntry':
+      return withCurrentIncome(state, state.incomeHistory.filter((e) => e.month !== action.month));
+    case 'addCategory':
+      return { ...state, categories: [...state.categories, action.category] };
+    case 'updateCategory':
+      return {
+        ...state,
+        categories: state.categories.map((c) =>
+          c.id === action.id ? { ...c, ...action.patch } : c
+        ),
+      };
+    case 'deleteCategory':
+      return {
+        ...state,
+        categories: state.categories.filter((c) => c.id !== action.id),
+        transactions: state.transactions.map((t) =>
+          t.categoryId === action.id ? { ...t, categoryId: null } : t
+        ),
+      };
+    case 'addTransaction':
+      return { ...state, transactions: [action.txn, ...state.transactions] };
+    case 'updateTransaction':
+      return {
+        ...state,
+        transactions: state.transactions.map((t) =>
+          t.id === action.id ? { ...t, ...action.patch } : t
+        ),
+      };
+    case 'deleteTransaction':
+      return {
+        ...state,
+        transactions: state.transactions.filter((t) => t.id !== action.id),
+      };
+    case 'addGoal':
+      return { ...state, goals: [...state.goals, action.goal] };
+    case 'updateGoal':
+      return {
+        ...state,
+        goals: state.goals.map((g) => (g.id === action.id ? { ...g, ...action.patch } : g)),
+      };
+    case 'deleteGoal':
+      return {
+        ...state,
+        goals: state.goals.filter((g) => g.id !== action.id),
+        savings: state.savings.filter((s) => s.goalId !== action.id),
+      };
+    case 'addSaving':
+      return {
+        ...state,
+        savings: [action.entry, ...state.savings],
+        goals: state.goals.map((g) => (g.id === action.entry.goalId ? { ...g, saved: g.saved + action.entry.amount } : g)),
+      };
+    case 'deleteSaving': {
+      const entry = state.savings.find((s) => s.id === action.id);
+      if (!entry) return state;
+      return {
+        ...state,
+        savings: state.savings.filter((s) => s.id !== action.id),
+        goals: state.goals.map((g) => (g.id === entry.goalId ? { ...g, saved: Math.max(0, g.saved - entry.amount) } : g)),
+      };
+    }
+    case 'applySweep': {
+      const goals0 = action.newGoal ? [...state.goals, action.newGoal] : state.goals;
+      const addByGoal: Record<string, number> = {};
+      for (const e of action.entries) addByGoal[e.goalId] = (addByGoal[e.goalId] || 0) + e.amount;
+      const goals = goals0.map((g) => (addByGoal[g.id] ? { ...g, saved: g.saved + addByGoal[g.id] } : g));
+      return {
+        ...state,
+        goals,
+        savings: [...action.entries, ...state.savings],
+        sweepGoalId: action.newGoal ? action.newGoal.id : state.sweepGoalId,
+        sweptThrough: action.sweptThrough,
+      };
+    }
+    case 'setSweepEnabled':
+      return { ...state, sweepEnabled: action.value };
+    case 'addRecurring':
+      return { ...state, recurring: [...state.recurring, action.rule] };
+    case 'updateRecurring':
+      return {
+        ...state,
+        recurring: state.recurring.map((r) => (r.id === action.id ? { ...r, ...action.patch } : r)),
+      };
+    case 'deleteRecurring':
+      return { ...state, recurring: state.recurring.filter((r) => r.id !== action.id) };
+    case 'postRecurring':
+      return {
+        ...state,
+        transactions: [...action.txns, ...state.transactions],
+        recurring: state.recurring.map((r) =>
+          action.ids.includes(r.id) ? { ...r, lastPostedMonth: action.month } : r
+        ),
+      };
+    case 'importState':
+      return loadState(action.raw);
+    case 'reset':
+      return initialState;
+    default:
+      return state;
+  }
+}
+
+// Validate + migrate persisted data before it enters state. Pre-v2 saves stored
+// money as Ringgit floats; v2 stores integer sen. Malformed records are coerced
+// or dropped so a corrupt save can never crash the app.
+function loadState(parsed: any): State {
+  if (!parsed || typeof parsed !== 'object') return initialState;
+  const old = parsed.version !== 2;
+  const amt = (v: any) => {
+    const n = Number(v);
+    if (!isFinite(n) || n < 0) return 0;
+    return old ? Math.round(n * 100) : Math.round(n);
+  };
+  const categories: Category[] = Array.isArray(parsed.categories)
+    ? parsed.categories
+        .filter((c: any) => c && typeof c.id === 'string')
+        .map((c: any) => ({
+          id: c.id,
+          name: String(c.name ?? 'Category').slice(0, 40),
+          icon: typeof c.icon === 'string' ? c.icon : 'shape-outline',
+          color: typeof c.color === 'string' ? c.color : '#5D6AF0',
+          budget: amt(c.budget),
+        }))
+    : [];
+  const transactions: Txn[] = Array.isArray(parsed.transactions)
+    ? parsed.transactions
+        .filter((t: any) => t && typeof t.id === 'string' && (t.type === 'income' || t.type === 'expense'))
+        .map((t: any) => ({
+          id: t.id,
+          amount: amt(t.amount),
+          categoryId: typeof t.categoryId === 'string' ? t.categoryId : null,
+          type: t.type,
+          note: typeof t.note === 'string' ? t.note : '',
+          date: typeof t.date === 'number' && isFinite(t.date) ? t.date : Date.now(),
+        }))
+    : [];
+  const goals: Goal[] = Array.isArray(parsed.goals)
+    ? parsed.goals
+        .filter((g: any) => g && typeof g.id === 'string')
+        .map((g: any) => ({
+          id: g.id,
+          name: String(g.name ?? 'Goal').slice(0, 40),
+          icon: typeof g.icon === 'string' ? g.icon : 'piggy-bank',
+          color: typeof g.color === 'string' ? g.color : '#2BCB82',
+          target: amt(g.target),
+          monthlyTarget: amt(g.monthlyTarget),
+          saved: amt(g.saved),
+          kind: g.kind === 'sinking' ? 'sinking' : 'savings',
+        }))
+    : [];
+  const recurring: Recurring[] = Array.isArray(parsed.recurring)
+    ? parsed.recurring
+        .filter((r: any) => r && typeof r.id === 'string' && (r.type === 'income' || r.type === 'expense'))
+        .map((r: any) => ({
+          id: r.id,
+          name: String(r.name ?? 'Bill').slice(0, 40),
+          amount: amt(r.amount),
+          type: r.type,
+          categoryId: typeof r.categoryId === 'string' ? r.categoryId : null,
+          dayOfMonth: Math.min(28, Math.max(1, Math.round(Number(r.dayOfMonth) || 1))),
+          lastPostedMonth: typeof r.lastPostedMonth === 'number' ? r.lastPostedMonth : null,
+        }))
+    : [];
+  // Income history: use saved entries if present, else migrate the single old
+  // income into one entry effective from the earliest data month (so months you
+  // already have keep showing the income you had then).
+  let incomeHistory: IncomeEntry[];
+  if (Array.isArray(parsed.incomeHistory)) {
+    incomeHistory = parsed.incomeHistory
+      .filter((e: any) => e && typeof e.month === 'number' && isFinite(e.month))
+      .map((e: any) => ({ month: Math.round(e.month), income: amt(e.income), grossSalary: amt(e.grossSalary) }))
+      .sort((a: IncomeEntry, b: IncomeEntry) => a.month - b.month);
+  } else {
+    const inc = amt(parsed.income);
+    const gross = amt(parsed.grossSalary);
+    if (inc > 0 || gross > 0) {
+      const firstMonth = transactions.length ? Math.min(...transactions.map((t) => mk(t.date))) : mk(Date.now());
+      incomeHistory = [{ month: firstMonth, income: inc, grossSalary: gross }];
+    } else {
+      incomeHistory = [];
+    }
+  }
+  const goalIds = new Set(goals.map((g) => g.id));
+  const savings: SavingEntry[] = Array.isArray(parsed.savings)
+    ? parsed.savings
+        .filter((s: any) => s && typeof s.id === 'string' && typeof s.goalId === 'string' && goalIds.has(s.goalId))
+        .map((s: any) => ({
+          id: s.id,
+          goalId: s.goalId,
+          amount: amt(s.amount),
+          month: typeof s.month === 'number' && isFinite(s.month) ? Math.round(s.month) : mk(Date.now()),
+        }))
+    : [];
+  const latest = incomeHistory.length ? incomeHistory[incomeHistory.length - 1] : null;
+  const sweepGoalId = typeof parsed.sweepGoalId === 'string' && goalIds.has(parsed.sweepGoalId) ? parsed.sweepGoalId : null;
+  return {
+    income: latest ? latest.income : amt(parsed.income),
+    grossSalary: latest ? latest.grossSalary : amt(parsed.grossSalary),
+    incomeHistory,
+    categories,
+    transactions,
+    goals,
+    recurring,
+    savings,
+    sweepEnabled: typeof parsed.sweepEnabled === 'boolean' ? parsed.sweepEnabled : true,
+    sweepGoalId,
+    // existing data: start sweeping from next month-end (no surprise retroactive sweep)
+    sweptThrough: typeof parsed.sweptThrough === 'number' && isFinite(parsed.sweptThrough) ? Math.round(parsed.sweptThrough) : mk(Date.now()) - 1,
+  };
+}
+
+const Ctx = createContext<{ state: State; dispatch: React.Dispatch<Action> } | null>(null);
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [state, dispatch] = useReducer(reducer, initialState);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Load saved data once, before showing the app.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(STORAGE_KEY);
+        if (active && raw) dispatch({ type: 'hydrate', state: loadState(JSON.parse(raw)) });
+      } catch (e) {
+        // corrupt/missing data — just start fresh
+      }
+      if (active) setHydrated(true);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Auto-save on every change (only after the initial load, so we never
+  // overwrite saved data with the empty starting state).
+  useEffect(() => {
+    if (!hydrated) return;
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, version: 2 })).catch(() => {});
+  }, [state, hydrated]);
+
+  if (!hydrated) return null; // brief blank while reading storage (milliseconds)
+
+  return <Ctx.Provider value={{ state, dispatch }}>{children}</Ctx.Provider>;
+}
+
+export function useStore() {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error('useStore must be used within StoreProvider');
+  return ctx;
+}
+
+// --- helpers / selectors ---
+export const newId = () =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+export const spentFor = (s: State, catId: string) =>
+  s.transactions
+    .filter((t) => t.type === 'expense' && t.categoryId === catId)
+    .reduce((a, t) => a + t.amount, 0);
+
+export const totalSpent = (s: State) =>
+  s.transactions
+    .filter((t) => t.type === 'expense')
+    .reduce((a, t) => a + t.amount, 0);
+
+export const extraIncome = (s: State) =>
+  s.transactions
+    .filter((t) => t.type === 'income')
+    .reduce((a, t) => a + t.amount, 0);
+
+export const totalBudgeted = (s: State) =>
+  s.categories.reduce((a, c) => a + c.budget, 0);
+
+// Income in effect for a given month = the latest entry on/before that month.
+// Past months keep their own income even after a later raise.
+export const incomeAt = (s: State, month: number): { income: number; grossSalary: number } => {
+  let best: IncomeEntry | null = null;
+  for (const e of s.incomeHistory) {
+    if (e.month <= month && (!best || e.month > best.month)) best = e;
+  }
+  return best ? { income: best.income, grossSalary: best.grossSalary } : { income: 0, grossSalary: 0 };
+};
+
+// How much was saved toward a goal in a given month (sum of that month's contributions).
+export const savedInMonth = (s: State, goalId: string, month: number) =>
+  s.savings.filter((e) => e.goalId === goalId && e.month === month).reduce((a, e) => a + e.amount, 0);
+
+// Total saved across all goals in a given month — this reduces that month's left-to-spend.
+export const savingsForMonth = (s: State, month: number) =>
+  s.savings.filter((e) => e.month === month).reduce((a, e) => a + e.amount, 0);
