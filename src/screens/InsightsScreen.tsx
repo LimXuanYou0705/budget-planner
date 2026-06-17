@@ -1,0 +1,250 @@
+import React, { useState, useMemo } from 'react';
+import { View, ScrollView, Pressable } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { colors as C, gradient as G, shadow, money } from '../../theme';
+import { styles } from '../theme/styles';
+import { monthKey, SHORT, tick } from '../lib/format';
+import { useStore, savingsForMonth } from '../../store';
+import type { Txn } from '../../store';
+import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
+import { TrendsChart } from '../components/charts';
+import { MonthBar } from '../components/inputs';
+import DonutChart from '../../DonutChart';
+
+function SavingsInsights({ month, setMonth }: any) {
+  const { state } = useStore();
+  const total = state.goals.reduce((a, g) => a + g.saved, 0);
+  const trend = useMemo(() => {
+    const cur = monthKey(Date.now());
+    const arr: { key: number; label: string; total: number }[] = [];
+    for (let i = 5; i >= 0; i--) { const k = cur - i; arr.push({ key: k, label: SHORT[k % 12], total: savingsForMonth(state, k) }); }
+    return arr;
+  }, [state.savings]);
+  if (state.savings.length === 0 && total === 0) return null;
+  const thisMonth = savingsForMonth(state, month);
+  return (
+    <Card style={{ marginTop: 16 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={styles.cardTitle}>Savings</Text>
+        <Text style={{ fontSize: 13, fontWeight: '800', color: C.positive }}>+RM{money(thisMonth)} this month</Text>
+      </View>
+      <Text style={{ fontSize: 26, fontWeight: '800', color: C.ink, marginTop: 4, letterSpacing: -0.5 }}>
+        RM{money(total)} <Text style={{ fontSize: 13, fontWeight: '700', color: C.muted }}>saved in total</Text>
+      </Text>
+      <View style={{ marginTop: 8 }}>
+        <TrendsChart data={trend} selected={month} onSelect={setMonth} />
+      </View>
+    </Card>
+  );
+}
+
+function TrendsCard({ month, setMonth }: any) {
+  const { state } = useStore();
+  const [view, setView] = useState<'spending' | 'savings'>('spending');
+  const cur = monthKey(Date.now());
+
+  const spendTrend = useMemo(() => {
+    const arr: { key: number; label: string; total: number }[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const k = cur - i;
+      let total = 0;
+      for (const t of state.transactions) if (t.type === 'expense' && monthKey(t.date) === k) total += t.amount;
+      arr.push({ key: k, label: SHORT[k % 12], total });
+    }
+    return arr;
+  }, [state.transactions]);
+
+  const saveTrend = useMemo(() => {
+    const arr: { key: number; label: string; total: number }[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const k = cur - i;
+      arr.push({ key: k, label: SHORT[k % 12], total: savingsForMonth(state, k) });
+    }
+    return arr;
+  }, [state.savings]);
+
+  const savedTotal = state.goals.reduce((a: number, g: any) => a + g.saved, 0);
+  const saveThisMonth = savingsForMonth(state, month);
+  const isSpend = view === 'spending';
+
+  return (
+    <Card style={{ marginTop: 16 }}>
+      <View style={styles.seg}>
+        {(['spending', 'savings'] as const).map((v) => (
+          <Pressable key={v} style={styles.segItem} onPress={() => { tick(); setView(v); }}>
+            {view === v ? (
+              <LinearGradient colors={v === 'savings' ? G.positive : G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.segActive}>
+                <Text style={styles.segActiveT}>{v === 'spending' ? 'Spending' : 'Savings'}</Text>
+              </LinearGradient>
+            ) : (
+              <View style={styles.segIdle}>
+                <Text style={styles.segIdleT}>{v === 'spending' ? 'Spending' : 'Savings'}</Text>
+              </View>
+            )}
+          </Pressable>
+        ))}
+      </View>
+
+      {isSpend ? (
+        <View style={{ marginTop: 14 }}>
+          <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>Spending · last 6 months</Text>
+          <TrendsChart data={spendTrend} selected={month} onSelect={setMonth} />
+        </View>
+      ) : (
+        <View style={{ marginTop: 14 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>Savings · last 6 months</Text>
+            <Text style={{ fontSize: 13, fontWeight: '800', color: C.positive }}>+RM{money(saveThisMonth)} this month</Text>
+          </View>
+          <Text style={{ fontSize: 22, fontWeight: '800', color: C.ink, marginTop: 3, letterSpacing: -0.5 }}>
+            RM{money(savedTotal)} <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>saved in total</Text>
+          </Text>
+          <View style={{ marginTop: 6 }}>
+            <TrendsChart data={saveTrend} selected={month} onSelect={setMonth} />
+          </View>
+        </View>
+      )}
+    </Card>
+  );
+}
+
+function InsightsScreen({ month, setMonth }: any) {
+  const { state } = useStore();
+  const [donutSel, setDonutSel] = useState<number | null>(null);
+  const ym = month;
+  // Single pass: month total + per-category breakdown (sorted, incl. Uncategorized).
+  // Hooks must run unconditionally, so this lives above the empty-state early return.
+  const { mTxns, spent, byCat } = useMemo(() => {
+    const mTxns = state.transactions.filter((t) => monthKey(t.date) === ym);
+    let spent = 0;
+    let uncat = 0;
+    const byId = new Map<string, number>();
+    for (const t of mTxns) {
+      if (t.type !== 'expense') continue;
+      spent += t.amount;
+      if (t.categoryId) byId.set(t.categoryId, (byId.get(t.categoryId) ?? 0) + t.amount);
+      else uncat += t.amount;
+    }
+    const byCat = state.categories
+      .map((c) => ({ name: c.name, icon: c.icon, color: c.color, amt: byId.get(c.id) ?? 0 }))
+      .filter((x) => x.amt > 0);
+    if (uncat > 0) byCat.push({ name: 'Uncategorized', icon: 'shape-outline', color: C.muted, amt: uncat });
+    byCat.sort((a, b) => b.amt - a.amt);
+    return { mTxns, spent, byCat };
+  }, [state.transactions, state.categories, ym]);
+
+  const trends = useMemo(() => {
+    const cur = monthKey(Date.now());
+    const arr: { key: number; label: string; total: number }[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const k = cur - i;
+      let total = 0;
+      for (const t of state.transactions) if (t.type === 'expense' && monthKey(t.date) === k) total += t.amount;
+      arr.push({ key: k, label: SHORT[k % 12], total });
+    }
+    return arr;
+  }, [state.transactions]);
+
+  if (mTxns.length === 0) {
+    return (
+      <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <Text style={styles.pageTitle}>Insights</Text>
+        <MonthBar month={month} setMonth={setMonth} />
+        <SavingsInsights month={month} setMonth={setMonth} />
+        <Card style={{ paddingVertical: 8, marginTop: 6 }}>
+          <EmptyState icon="bar-chart-outline" title="Nothing to show yet" sub="Log a few transactions and your spending breakdown will appear here." />
+        </Card>
+      </ScrollView>
+    );
+  }
+
+  // group the month's transactions by day (newest day first) for the records list
+  const days = (() => {
+    const sorted = [...mTxns].sort((a, b) => b.date - a.date);
+    const groups: { key: string; ts: number; items: Txn[]; out: number }[] = [];
+    const idx: Record<string, number> = {};
+    for (const t of sorted) {
+      const d = new Date(t.date);
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      if (idx[key] == null) { idx[key] = groups.length; groups.push({ key, ts: t.date, items: [], out: 0 }); }
+      const g = groups[idx[key]];
+      g.items.push(t);
+      if (t.type === 'expense') g.out += t.amount;
+    }
+    return groups;
+  })();
+  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const dayLabel = (ts: number) => {
+    const d = new Date(ts);
+    const now = new Date();
+    const same = (a: Date, b: Date) => a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (same(d, now)) return 'Today';
+    if (same(d, yest)) return 'Yesterday';
+    return `${WD[d.getDay()]}, ${d.getDate()} ${SHORT[d.getMonth()]}`;
+  };
+
+  return (
+    <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      {/* tapping anywhere that isn't an interactive control clears the donut focus */}
+      <Pressable onPress={() => setDonutSel(null)}>
+      <Text style={styles.pageTitle}>Insights</Text>
+      <MonthBar month={month} setMonth={setMonth} />
+
+      <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.stat, shadow.md]}>
+        <Text style={styles.statLabel}>Spent this month</Text>
+        <Text style={styles.statBig}>RM {money(spent)}</Text>
+        <Text style={styles.statSub}>across {mTxns.length} transaction{mTxns.length === 1 ? '' : 's'}</Text>
+      </LinearGradient>
+
+      <TrendsCard month={month} setMonth={setMonth} />
+
+      {byCat.length ? (
+        <Card style={{ marginTop: 16 }}>
+          <Text style={styles.cardTitle}>Where your money went</Text>
+          <Pressable style={{ marginTop: 8 }} onPress={() => setDonutSel(null)}>
+            <DonutChart
+              data={byCat.map((b) => ({ key: b.name, label: b.name, color: b.color, amount: b.amt }))}
+              size={210}
+              format={(n) => `RM${money(n)}`}
+              centerLabel="Spent"
+              inkColor={C.ink}
+              mutedColor={C.muted}
+              selected={donutSel}
+              onSelect={setDonutSel}
+            />
+            <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600', textAlign: 'center', marginTop: 2 }}>Tap a slice — or anywhere here — to reset</Text>
+            <View style={{ marginTop: 14 }}>
+              {byCat.slice(0, 6).map((b, i) => (
+                <View key={i} style={styles.legendRow}>
+                  <View style={[styles.legendDot, { backgroundColor: b.color }]} />
+                  <Text style={styles.legendName} numberOfLines={1}>{b.name}</Text>
+                  <Text style={styles.legendAmt}>RM{money(b.amt)}</Text>
+                </View>
+              ))}
+            </View>
+          </Pressable>
+        </Card>
+      ) : null}
+
+      <Card style={{ marginTop: 16 }}>
+        <Text style={styles.cardTitle}>Transactions</Text>
+        {days.map((g, gi) => (
+          <View key={g.key}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: gi === 0 ? 4 : 18, marginBottom: 4 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.inkSoft, letterSpacing: 0.2 }}>{dayLabel(g.ts)}</Text>
+              {g.out > 0 ? <Text style={{ fontSize: 12, fontWeight: '700', color: C.muted }}>-RM{money(g.out)}</Text> : null}
+            </View>
+            {g.items.map((t) => (
+              <TxnRow key={t.id} t={t} categories={state.categories} />
+            ))}
+          </View>
+        ))}
+      </Card>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+export { InsightsScreen };
