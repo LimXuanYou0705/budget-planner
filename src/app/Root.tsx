@@ -38,6 +38,10 @@ function Root() {
   const goBudget = (section?: string) => { setBudgetJump(section ?? null); setTab('budget'); };
   const openRecurring = (id?: string) => setRecSheet({ open: true, editId: id });
   const openIncome = () => setIncomeOpen(true);
+  // Which day a new transaction defaults to. Home's Add passes the day you're
+  // viewing; the tab-bar ＋ passes nothing → today.
+  const [addDate, setAddDate] = useState<number | null>(null);
+  const openAdd = (date?: number) => { setAddDate(date ?? null); setTab('add'); };
 
   // First-launch onboarding (flag persisted separately from the budget data).
   const [welcome, setWelcome] = useState(false);
@@ -141,7 +145,7 @@ function Root() {
           onPageSelected={(e) => setTab(TABS[e.nativeEvent.position])}
         >
           <View key="home" style={styles.flex}>
-            <HomeScreen go={setTab} goBudget={goBudget} openIncome={openIncome} openCategory={openCategory} openGoal={openGoal} openTxn={setTxnId} month={month} setMonth={setMonth} />
+            <HomeScreen go={setTab} goBudget={goBudget} openIncome={openIncome} openCategory={openCategory} openGoal={openGoal} openTxn={setTxnId} openAdd={openAdd} month={month} setMonth={setMonth} />
           </View>
           <View key="budget" style={styles.flex}>
             <BudgetScreen openIncome={openIncome} openCategory={openCategory} openRecurring={openRecurring} openGoal={openGoal} month={month} jump={budgetJump} onJumped={() => setBudgetJump(null)} />
@@ -153,10 +157,10 @@ function Root() {
             <ProfileScreen openIncome={openIncome} />
           </View>
         </PagerView>
-        {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} openCategory={openCategory} /></View>}
+        {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} openCategory={openCategory} initialDate={addDate} /></View>}
         {tab === 'transactions' && <View style={styles.overlay}><TransactionsScreen go={setTab} openTxn={setTxnId} /></View>}
       </View>
-      <TabBar tab={tab} setTab={setTab} />
+      <TabBar tab={tab} setTab={setTab} openAdd={openAdd} />
       <IncomeSheet visible={incomeOpen} onClose={() => setIncomeOpen(false)} />
       <CategorySheet sheet={catSheet} onClose={() => setCatSheet({ open: false })} />
       <GoalSheet sheet={goalSheet} onClose={() => setGoalSheet({ open: false })} />

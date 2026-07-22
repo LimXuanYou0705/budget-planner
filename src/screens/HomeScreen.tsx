@@ -11,7 +11,7 @@ import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, useCo
 import { DateField } from '../components/inputs';
 import FlipCard from '../../FlipCard';
 
-function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn, month, setMonth }: any) {
+function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn, openAdd, month, setMonth }: any) {
   const { state } = useStore();
   const sod = (ts: number) => { const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
   const [viewDate, setViewDate] = useState<number>(Date.now());
@@ -28,7 +28,11 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
     }
     return { mTxns, spent, saved: savingsForMonth(state, ym), moneyIn: incomeAt(state, ym).income + inc };
   }, [state.transactions, state.incomeHistory, state.savings, ym]);
-  const left = moneyIn - spent - saved;
+  // Saved can never reduce "left to spend" below what's actually left after
+  // spending — otherwise an already-banked (auto-swept) leftover, left stale when
+  // you later edit that month's spending, would drag the card negative.
+  const savedForLeft = Math.min(saved, Math.max(0, moneyIn - spent));
+  const left = moneyIn - spent - savedForLeft;
   const animLeft = useCountUp(left);
   const pct = moneyIn > 0 ? ((spent + saved) / moneyIn) * 100 : 0;
   const greet = greetNow();
@@ -40,7 +44,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
   const isToday = sod(viewDate) >= sod(Date.now());
 
   const actions: { icon: IconName; label: string; on: () => void }[] = [
-    { icon: 'add', label: 'Add', on: () => go('add') },
+    { icon: 'add', label: 'Add', on: () => openAdd(viewDate) },
     { icon: 'cash-outline', label: 'Income', on: openIncome },
     { icon: 'albums-outline', label: 'Budgets', on: () => goBudget() },
     { icon: 'trophy-outline', label: 'Goals', on: () => goBudget('goals') },

@@ -1,15 +1,40 @@
 import React, { useState, useMemo } from 'react';
-import { View, ScrollView, Pressable } from 'react-native';
+import { View, ScrollView, Pressable, StyleSheet } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money } from '../../theme';
 import { styles } from '../theme/styles';
-import { monthKey, SHORT, tick } from '../lib/format';
+import { monthKey, MONTHS, SHORT, tick } from '../lib/format';
 import { useStore, savingsForMonth } from '../../store';
 import type { Txn } from '../../store';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
 import { TrendsChart } from '../components/charts';
 import { MonthBar } from '../components/inputs';
 import DonutChart from '../../DonutChart';
+
+// Per-month savings breakdown — how much you set aside each of the last 6 months
+// (only months with any savings), newest first. Answers "how much did I save last month?".
+function SavingsBreakdown() {
+  const { state } = useStore();
+  const rows = useMemo(() => {
+    const cur = monthKey(Date.now());
+    const out: { key: number; amt: number }[] = [];
+    for (let i = 0; i < 6; i++) { const k = cur - i; const amt = savingsForMonth(state, k); if (amt > 0) out.push({ key: k, amt }); }
+    return out;
+  }, [state.savings]);
+  if (rows.length === 0) return null;
+  return (
+    <View style={{ marginTop: 14 }}>
+      <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 2 }}>Saved by month</Text>
+      {rows.map((r) => (
+        <View key={r.key} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line }}>
+          <Text style={{ color: C.inkSoft, fontWeight: '700', fontSize: 13.5 }}>{MONTHS[((r.key % 12) + 12) % 12]} {Math.floor(r.key / 12)}</Text>
+          <Text style={{ color: C.positive, fontWeight: '800', fontSize: 13.5 }}>+RM{money(r.amt)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 function SavingsInsights({ month, setMonth }: any) {
   const { state } = useStore();
@@ -34,6 +59,7 @@ function SavingsInsights({ month, setMonth }: any) {
       <View style={{ marginTop: 8 }}>
         <TrendsChart data={trend} selected={month} onSelect={setMonth} />
       </View>
+      <SavingsBreakdown />
     </Card>
   );
 }
@@ -102,6 +128,7 @@ function TrendsCard({ month, setMonth }: any) {
           <View style={{ marginTop: 6 }}>
             <TrendsChart data={saveTrend} selected={month} onSelect={setMonth} />
           </View>
+          <SavingsBreakdown />
         </View>
       )}
     </Card>
@@ -111,6 +138,9 @@ function TrendsCard({ month, setMonth }: any) {
 function InsightsScreen({ month, setMonth }: any) {
   const { state } = useStore();
   const [donutSel, setDonutSel] = useState<number | null>(null);
+  // collapsed day groups in the Transactions list (keyed by day)
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const toggleDay = (key: string) => { tick(); setCollapsed((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; }); };
   const ym = month;
   // Single pass: month total + per-category breakdown (sorted, incl. Uncategorized).
   // Hooks must run unconditionally, so this lives above the empty-state early return.
@@ -184,6 +214,8 @@ function InsightsScreen({ month, setMonth }: any) {
     if (same(d, yest)) return 'Yesterday';
     return `${WD[d.getDay()]}, ${d.getDate()} ${SHORT[d.getMonth()]}`;
   };
+  const allCollapsed = days.length > 0 && days.every((d) => collapsed.has(d.key));
+  const toggleAll = () => { tick(); setCollapsed(allCollapsed ? new Set<string>() : new Set(days.map((d) => d.key))); };
 
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
@@ -229,18 +261,31 @@ function InsightsScreen({ month, setMonth }: any) {
       ) : null}
 
       <Card style={{ marginTop: 16 }}>
-        <Text style={styles.cardTitle}>Transactions</Text>
-        {days.map((g, gi) => (
-          <View key={g.key}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: gi === 0 ? 4 : 18, marginBottom: 4 }}>
-              <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.inkSoft, letterSpacing: 0.2 }}>{dayLabel(g.ts)}</Text>
-              {g.out > 0 ? <Text style={{ fontSize: 12, fontWeight: '700', color: C.muted }}>-RM{money(g.out)}</Text> : null}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={styles.cardTitle}>Transactions</Text>
+          {days.length > 1 ? (
+            <Pressable onPress={toggleAll} hitSlop={8}>
+              <Text style={{ color: C.primary, fontWeight: '700', fontSize: 12.5 }}>{allCollapsed ? 'Expand all' : 'Collapse all'}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {days.map((g, gi) => {
+          const open = !collapsed.has(g.key);
+          return (
+            <View key={g.key}>
+              <Pressable onPress={() => toggleDay(g.key)} style={{ flexDirection: 'row', alignItems: 'center', marginTop: gi === 0 ? 6 : 16, marginBottom: 4 }}>
+                <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={14} color={C.muted} style={{ marginRight: 4 }} />
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.inkSoft, letterSpacing: 0.2 }}>{dayLabel(g.ts)}</Text>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.muted, marginLeft: 6 }}>{g.items.length}</Text>
+                <View style={styles.flex} />
+                {g.out > 0 ? <Text style={{ fontSize: 12, fontWeight: '700', color: C.muted }}>-RM{money(g.out)}</Text> : null}
+              </Pressable>
+              {open ? g.items.map((t) => (
+                <TxnRow key={t.id} t={t} categories={state.categories} />
+              )) : null}
             </View>
-            {g.items.map((t) => (
-              <TxnRow key={t.id} t={t} categories={state.categories} />
-            ))}
-          </View>
-        ))}
+          );
+        })}
       </Card>
       </Pressable>
     </ScrollView>

@@ -416,13 +416,19 @@ export const totalBudgeted = (s: State) =>
   s.categories.reduce((a, c) => a + c.budget, 0);
 
 // Income in effect for a given month = the latest entry on/before that month.
-// Past months keep their own income even after a later raise.
+// Past months keep their own income even after a later raise. For months that
+// predate your first income entry we fall back to the earliest one, so a month
+// you logged spending in before ever setting income doesn't read as RM 0 (which
+// made "left to spend" go negative on Home).
 export const incomeAt = (s: State, month: number): { income: number; grossSalary: number } => {
   let best: IncomeEntry | null = null;
+  let earliest: IncomeEntry | null = null;
   for (const e of s.incomeHistory) {
     if (e.month <= month && (!best || e.month > best.month)) best = e;
+    if (!earliest || e.month < earliest.month) earliest = e;
   }
-  return best ? { income: best.income, grossSalary: best.grossSalary } : { income: 0, grossSalary: 0 };
+  const pick = best ?? earliest;
+  return pick ? { income: pick.income, grossSalary: pick.grossSalary } : { income: 0, grossSalary: 0 };
 };
 
 // How much was saved toward a goal in a given month (sum of that month's contributions).

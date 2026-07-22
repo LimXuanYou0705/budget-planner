@@ -10,13 +10,14 @@ import { useStore, newId } from '../../store';
 import { GButton, Text } from '../components/primitives';
 import { DateField, CalcPad } from '../components/inputs';
 
-function AddScreen({ go, openCategory }: any) {
+function AddScreen({ go, openCategory, initialDate }: any) {
   const { state, dispatch } = useStore();
   const [amount, setAmount] = useState('0');
   const [type, setType] = useState<'expense' | 'income'>('expense');
   const [catId, setCatId] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [date, setDate] = useState<number>(Date.now());
+  // Defaults to the day you were viewing on Home (if opened from there), else today.
+  const [date, setDate] = useState<number>(initialDate ?? Date.now());
   const parsedAmt = evalExpr(amount);
   const canSave = parsedAmt != null;
   const hasOp = exprHasOp(amount);
