@@ -12,11 +12,14 @@ import { useStore } from '../../store';
 import { useDialog } from '../components/Dialog';
 import { PressableScale, Card, Text } from '../components/primitives';
 import { IncomeHistorySheet } from '../sheets/IncomeHistorySheet';
+import { WhatsNewSheet } from '../sheets/WhatsNewSheet';
+import { APP_VERSION } from '../lib/release';
 
-function ProfileScreen({ openIncome }: any) {
+function ProfileScreen({ openIncome, go, openAssets }: any) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [histOpen, setHistOpen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const { mode, setMode } = useContext(ThemeCtx);
   const confirmReset = () =>
     dialog('Reset all data?', 'This permanently clears your income, categories and transactions.', [
@@ -89,7 +92,8 @@ function ProfileScreen({ openIncome }: any) {
       (parsed.version === 2 ||
         Array.isArray(parsed.transactions) ||
         Array.isArray(parsed.categories) ||
-        Array.isArray(parsed.goals));
+        Array.isArray(parsed.goals) ||
+        Array.isArray(parsed.assetRecords));
     if (!looksLikeBackup) {
       dialog('Not a backup', 'That does not look like a Budget Planner backup.');
       return;
@@ -168,9 +172,13 @@ function ProfileScreen({ openIncome }: any) {
         <View style={styles.setDivider} />
         <Row icon="time-outline" label="Income history" value={state.incomeHistory.length ? `${state.incomeHistory.length} change${state.incomeHistory.length === 1 ? '' : 's'}` : 'None yet'} onPress={() => setHistOpen(true)} />
         <View style={styles.setDivider} />
+        <Row icon="briefcase-outline" label="Assets" value={state.assetRecords.length ? `${state.assetRecords.length} record${state.assetRecords.length === 1 ? '' : 's'}` : 'None yet'} onPress={openAssets} />
+        <View style={styles.setDivider} />
         <Row icon="globe-outline" label="Currency" value="Ringgit (RM)" />
         <View style={styles.setDivider} />
-        <Row icon="information-circle-outline" label="Budget Planner" value="v1.0" />
+        <Row icon="sparkles-outline" label="What's new" onPress={() => setWhatsNewOpen(true)} />
+        <View style={styles.setDivider} />
+        <Row icon="information-circle-outline" label="Budget Planner" value={`v${APP_VERSION}`} />
       </Card>
 
       <Card style={{ paddingVertical: 14, marginTop: 16 }}>
@@ -217,6 +225,7 @@ function ProfileScreen({ openIncome }: any) {
       <Text style={styles.footNote}>Your data lives only on this phone.</Text>
     </ScrollView>
     <IncomeHistorySheet visible={histOpen} onClose={() => setHistOpen(false)} />
+    <WhatsNewSheet visible={whatsNewOpen} onClose={() => setWhatsNewOpen(false)} />
     </>
   );
 }

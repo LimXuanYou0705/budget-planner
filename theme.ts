@@ -65,6 +65,12 @@ export const ICONS = [
   'dumbbell', 'medical-bag', 'airplane', 'gift', 'tshirt-crew', 'coffee', 'piggy-bank', 'chart-line', 'school', 'parking',
 ];
 
+// Icons for the assets register — places money sits, rather than things you buy.
+export const ASSET_ICONS = [
+  'bank', 'wallet', 'cash', 'cash-multiple', 'credit-card', 'piggy-bank',
+  'chart-line', 'safe', 'bitcoin', 'cellphone', 'home-city', 'briefcase',
+];
+
 export const radii = { sm: 12, md: 16, lg: 20, xl: 24, xxl: 28, pill: 999 };
 
 // translucent tint of a solid color (append 2-digit alpha hex)

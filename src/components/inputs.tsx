@@ -308,7 +308,9 @@ function DateField({ value, onChange, compact, hero }: { value: number; onChange
         </View>
 
         <View style={{ marginTop: 16, marginBottom: 4 }}>
-          <GButton label="Jump to today" icon="today-outline" onPress={() => { onChange(Date.now()); setOpen(false); }} />
+          {/* noon, matching a calendar pick — `date` is a day marker, and
+              balance comparisons are by day, so the clock time must not vary */}
+          <GButton label="Jump to today" icon="today-outline" onPress={() => { const n = new Date(); onChange(new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12, 0, 0, 0).getTime()); setOpen(false); }} />
         </View>
       </SheetShell>
     </>

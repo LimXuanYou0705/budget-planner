@@ -9,6 +9,7 @@ import { parseMoney, tick } from '../lib/format';
 import { useStore } from '../../store';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField, DateField } from '../components/inputs';
+import { AccountChips } from '../components/AccountPicker';
 import { useDialog } from '../components/Dialog';
 
 function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => void }) {
@@ -16,10 +17,12 @@ function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => voi
   const dialog = useDialog();
   const txn = txnId ? state.transactions.find((t) => t.id === txnId) : null;
   const [amount, setAmount] = useState('');
-  const [type, setType] = useState<'expense' | 'income'>('expense');
+  const [type, setType] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [catId, setCatId] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [date, setDate] = useState<number>(Date.now());
+  const [accountId, setAccountId] = useState<string | null>(null);
+  const [toAccountId, setToAccountId] = useState<string | null>(null);
 
   useEffect(() => {
     if (txn) {
@@ -28,16 +31,27 @@ function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => voi
       setCatId(txn.categoryId);
       setNote(txn.note);
       setDate(txn.date);
+      setAccountId(txn.accountId ?? null); // ?? null — transactions saved before tagging existed
+      setToAccountId(txn.toAccountId ?? null);
     }
   }, [txnId]);
 
   const amt = parseMoney(amount);
+  const transferOk = type !== 'transfer' || (!!accountId && !!toAccountId && accountId !== toAccountId);
   const save = () => {
-    if (amt == null || !txn) return;
+    if (amt == null || !txn || !transferOk) return;
     dispatch({
       type: 'updateTransaction',
       id: txn.id,
-      patch: { amount: amt, type, categoryId: type === 'expense' ? catId : null, note: note.trim(), date },
+      patch: {
+        amount: amt,
+        type,
+        categoryId: type === 'expense' ? catId : null,
+        note: note.trim(),
+        date,
+        accountId,
+        toAccountId: type === 'transfer' ? toAccountId : null,
+      },
     });
     onClose();
   };
@@ -54,14 +68,14 @@ function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => voi
       <Text style={styles.sheetTitle}>Edit transaction</Text>
 
       <View style={[styles.seg, { marginTop: 16 }]}>
-        {(['expense', 'income'] as const).map((tp) => (
+        {([['expense', 'Expense'], ['income', 'Income'], ['transfer', 'Transfer']] as const).map(([tp, label]) => (
           <Pressable key={tp} style={styles.segItem} onPress={() => setType(tp)}>
             {type === tp ? (
-              <LinearGradient colors={tp === 'income' ? G.positive : G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.segActive}>
-                <Text style={styles.segActiveT}>{tp === 'income' ? 'Income' : 'Expense'}</Text>
+              <LinearGradient colors={tp === 'income' ? G.positive : tp === 'transfer' ? G.ink : G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.segActive}>
+                <Text style={styles.segActiveT}>{label}</Text>
               </LinearGradient>
             ) : (
-              <View style={styles.segIdle}><Text style={styles.segIdleT}>{tp === 'income' ? 'Income' : 'Expense'}</Text></View>
+              <View style={styles.segIdle}><Text style={styles.segIdleT}>{label}</Text></View>
             )}
           </Pressable>
         ))}
@@ -91,6 +105,17 @@ function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => voi
         </>
       ) : null}
 
+      <Text style={styles.fieldLabel}>{type === 'income' ? 'Received into' : type === 'transfer' ? 'From' : 'Paid from'}</Text>
+      <AccountChips value={accountId} onChange={setAccountId} />
+
+      {type === 'transfer' ? (
+        <>
+          <Text style={styles.fieldLabel}>To</Text>
+          <AccountChips value={toAccountId} onChange={setToAccountId} />
+          {!transferOk ? <Text style={styles.errText}>Pick two different accounts for a transfer.</Text> : null}
+        </>
+      ) : null}
+
       <Text style={styles.fieldLabel}>Note</Text>
       <TextInput value={note} onChangeText={setNote} placeholder="Optional" placeholderTextColor={C.faint} style={styles.field} maxLength={80} />
 
@@ -98,7 +123,7 @@ function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => voi
       <DateField value={date} onChange={setDate} />
 
       <View style={{ marginTop: 22 }}>
-        <GButton label="Save changes" icon="checkmark" onPress={save} disabled={amt == null} />
+        <GButton label="Save changes" icon="checkmark" onPress={save} disabled={amt == null || !transferOk} />
       </View>
       <Pressable onPress={del} style={styles.deleteBtn}>
         <Ionicons name="trash-outline" size={18} color={C.danger} />

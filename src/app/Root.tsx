@@ -14,6 +14,8 @@ import { InsightsScreen } from '../screens/InsightsScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { AddScreen } from '../screens/AddScreen';
 import { TransactionsScreen } from '../screens/TransactionsScreen';
+import { AssetsScreen } from '../screens/AssetsScreen';
+import { AssetRecordScreen } from '../screens/AssetRecordScreen';
 import { TabBar } from './TabBar';
 import { IncomeSheet } from '../sheets/IncomeSheet';
 import { CategorySheet } from '../sheets/CategorySheet';
@@ -21,6 +23,10 @@ import { GoalSheet } from '../sheets/GoalSheet';
 import { RecurringSheet } from '../sheets/RecurringSheet';
 import { TxnSheet } from '../sheets/TxnSheet';
 import { WelcomeSheet } from '../sheets/WelcomeSheet';
+import { WhatsNewSheet } from '../sheets/WhatsNewSheet';
+import { APP_VERSION, WHATS_NEW_KEY } from '../lib/release';
+import { AssetCategorySheet } from '../sheets/AssetCategorySheet';
+import { AssetAccountSheet } from '../sheets/AssetAccountSheet';
 
 function Root() {
   const { state, dispatch } = useStore();
@@ -38,29 +44,72 @@ function Root() {
   const goBudget = (section?: string) => { setBudgetJump(section ?? null); setTab('budget'); };
   const openRecurring = (id?: string) => setRecSheet({ open: true, editId: id });
   const openIncome = () => setIncomeOpen(true);
+  // Assets register: two sheets for the setup rows, plus a full-screen record
+  // editor (null id = a brand-new record).
+  const [assetCatSheet, setAssetCatSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
+  const [assetAccSheet, setAssetAccSheet] = useState<{ open: boolean; editId?: string; categoryId?: string }>({ open: false });
+  const [assetRecordId, setAssetRecordId] = useState<string | null>(null);
+  const openAssetCategory = (id?: string) => setAssetCatSheet({ open: true, editId: id });
+  const openAssetAccount = (id?: string, categoryId?: string) => setAssetAccSheet({ open: true, editId: id, categoryId });
+  const openAssetRecord = (id?: string) => { setAssetRecordId(id ?? null); setTab('assetRecord'); };
+
+  // Overlay screens aren't pager tabs, so they have no natural "back". Remember
+  // which tab opened them and return there, rather than dumping you on Home.
+  const [assetsFrom, setAssetsFrom] = useState('home');
+  const [assetsView, setAssetsView] = useState<'records' | 'computed' | 'accounts'>('records');
+  const openAssets = (from = 'home', view: 'records' | 'computed' | 'accounts' = 'records') => {
+    setAssetsFrom(from); setAssetsView(view); setTab('assets');
+  };
+  const [txnsFrom, setTxnsFrom] = useState('home');
+  const openTransactions = (from = 'home') => { setTxnsFrom(from); setTab('transactions'); };
 
   // First-launch onboarding (flag persisted separately from the budget data).
   const [welcome, setWelcome] = useState(false);
   const finishWelcome = () => { AsyncStorage.setItem('budgetPlanner.onboarded.v1', '1').catch(() => {}); setWelcome(false); };
+
+  // Release notes, shown once per version. Resolved in the same effect as
+  // onboarding so a brand-new install can't get both at once: a first-timer
+  // sees Welcome and has the current version stamped as already seen.
+  const [whatsNew, setWhatsNew] = useState(false);
+  const closeWhatsNew = () => { AsyncStorage.setItem(WHATS_NEW_KEY, APP_VERSION).catch(() => {}); setWhatsNew(false); };
   useEffect(() => {
-    AsyncStorage.getItem('budgetPlanner.onboarded.v1').then((v) => { if (!v) setWelcome(true); }).catch(() => {});
+    Promise.all([
+      AsyncStorage.getItem('budgetPlanner.onboarded.v1'),
+      AsyncStorage.getItem(WHATS_NEW_KEY),
+    ])
+      .then(([onboarded, seen]) => {
+        if (!onboarded) {
+          setWelcome(true);
+          AsyncStorage.setItem(WHATS_NEW_KEY, APP_VERSION).catch(() => {});
+          return;
+        }
+        if (seen !== APP_VERSION) setWhatsNew(true);
+      })
+      .catch(() => {});
   }, []);
 
   // Android hardware back: close any open sheet, else return to Home, else exit the app.
   useEffect(() => {
     const onBack = () => {
       if (welcome) { finishWelcome(); return true; }
+      if (whatsNew) { closeWhatsNew(); return true; }
       if (txnId) { setTxnId(null); return true; }
       if (goalSheet.open) { setGoalSheet({ open: false }); return true; }
       if (recSheet.open) { setRecSheet({ open: false }); return true; }
       if (catSheet.open) { setCatSheet({ open: false }); return true; }
+      if (assetAccSheet.open) { setAssetAccSheet({ open: false }); return true; }
+      if (assetCatSheet.open) { setAssetCatSheet({ open: false }); return true; }
       if (incomeOpen) { setIncomeOpen(false); return true; }
+      // overlay screens unwind to whatever opened them, not straight to Home
+      if (tab === 'assetRecord') { setTab('assets'); return true; }
+      if (tab === 'assets') { setTab(assetsFrom); return true; }
+      if (tab === 'transactions') { setTab(txnsFrom); return true; }
       if (tab !== 'home') { setTab('home'); return true; }
       return false;
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [welcome, txnId, goalSheet.open, recSheet.open, catSheet.open, incomeOpen, tab]);
+  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, incomeOpen, tab, assetsFrom, txnsFrom]);
 
   // Auto-post recurring bills due this month (idempotent — guarded by lastPostedMonth).
   useEffect(() => {
@@ -76,6 +125,8 @@ function Root() {
       type: r.type,
       note: r.name,
       date: now,
+      accountId: r.accountId ?? null, // the rule's account carries onto what it posts
+      toAccountId: null,              // recurring rules are never transfers
     }));
     dispatch({ type: 'postRecurring', txns, ids: due.map((r) => r.id), month });
   }, [state.recurring]);
@@ -93,8 +144,9 @@ function Root() {
     const savByM = new Map<number, number>();
     for (const t of state.transactions) {
       const m = monthKey(t.date);
+      // transfers move your own money — they must not affect a month's leftover
       if (t.type === 'income') incByM.set(m, (incByM.get(m) || 0) + t.amount);
-      else expByM.set(m, (expByM.get(m) || 0) + t.amount);
+      else if (t.type === 'expense') expByM.set(m, (expByM.get(m) || 0) + t.amount);
     }
     for (const s of state.savings) savByM.set(s.month, (savByM.get(s.month) || 0) + s.amount);
     const pending: { month: number; amount: number }[] = [];
@@ -141,20 +193,49 @@ function Root() {
           onPageSelected={(e) => setTab(TABS[e.nativeEvent.position])}
         >
           <View key="home" style={styles.flex}>
-            <HomeScreen go={setTab} goBudget={goBudget} openIncome={openIncome} openCategory={openCategory} openGoal={openGoal} openTxn={setTxnId} month={month} setMonth={setMonth} />
+            <HomeScreen
+              go={setTab}
+              goBudget={goBudget}
+              openIncome={openIncome}
+              openCategory={openCategory}
+              openGoal={openGoal}
+              openTxn={setTxnId}
+              month={month}
+              setMonth={setMonth}
+              openAssets={() => openAssets('home')}
+              openTransactions={() => openTransactions('home')}
+            />
           </View>
           <View key="budget" style={styles.flex}>
-            <BudgetScreen openIncome={openIncome} openCategory={openCategory} openRecurring={openRecurring} openGoal={openGoal} month={month} jump={budgetJump} onJumped={() => setBudgetJump(null)} />
+            <BudgetScreen openIncome={openIncome} openCategory={openCategory} openRecurring={openRecurring} openGoal={openGoal} month={month} jump={budgetJump} onJumped={() => setBudgetJump(null)} go={setTab} openAssets={() => openAssets('budget', 'computed')} />
           </View>
           <View key="insights" style={styles.flex}>
-            <InsightsScreen month={month} setMonth={setMonth} />
+            <InsightsScreen month={month} setMonth={setMonth} openTransactions={() => openTransactions('insights')} />
           </View>
           <View key="profile" style={styles.flex}>
-            <ProfileScreen openIncome={openIncome} />
+            <ProfileScreen openIncome={openIncome} go={setTab} openAssets={() => openAssets('profile')} />
           </View>
         </PagerView>
         {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} openCategory={openCategory} /></View>}
-        {tab === 'transactions' && <View style={styles.overlay}><TransactionsScreen go={setTab} openTxn={setTxnId} /></View>}
+        {tab === 'transactions' && <View style={styles.overlay}><TransactionsScreen go={setTab} back={() => setTab(txnsFrom)} openTxn={setTxnId} /></View>}
+        {tab === 'assets' && (
+          <View style={styles.overlay}>
+            <AssetsScreen
+              back={() => setTab(assetsFrom)}
+              view={assetsView}
+              setView={setAssetsView}
+              openAssetRecord={openAssetRecord}
+              openAssetCategory={openAssetCategory}
+              openAssetAccount={openAssetAccount}
+              openTransactions={() => openTransactions('assets')}
+            />
+          </View>
+        )}
+        {tab === 'assetRecord' && (
+          <View style={styles.overlay}>
+            <AssetRecordScreen go={setTab} recordId={assetRecordId} openAccount={openAssetAccount} />
+          </View>
+        )}
       </View>
       <TabBar tab={tab} setTab={setTab} />
       <IncomeSheet visible={incomeOpen} onClose={() => setIncomeOpen(false)} />
@@ -162,6 +243,9 @@ function Root() {
       <GoalSheet sheet={goalSheet} onClose={() => setGoalSheet({ open: false })} />
       <RecurringSheet sheet={recSheet} onClose={() => setRecSheet({ open: false })} />
       <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} />
+      <AssetCategorySheet sheet={assetCatSheet} onClose={() => setAssetCatSheet({ open: false })} />
+      <AssetAccountSheet sheet={assetAccSheet} onClose={() => setAssetAccSheet({ open: false })} />
+      <WhatsNewSheet visible={whatsNew} onClose={closeWhatsNew} />
       <WelcomeSheet visible={welcome} onClose={finishWelcome} onSetup={() => { finishWelcome(); openIncome(); }} />
     </View>
     </DialogProvider>

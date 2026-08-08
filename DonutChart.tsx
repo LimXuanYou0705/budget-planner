@@ -32,20 +32,9 @@ export default function DonutChart({
   selected?: number | null;          // controlled selection (lets a parent reset it)
   onSelect?: (i: number | null) => void;
 }) {
-  // keep it readable: at most 6 slices, the rest folded into "Other"
-  const MAX = 6;
-  const slices: DonutSlice[] =
-    data.length > MAX
-      ? [
-          ...data.slice(0, MAX - 1),
-          {
-            key: '__other',
-            label: 'Other',
-            color: mutedColor,
-            amount: data.slice(MAX - 1).reduce((a, d) => a + d.amount, 0),
-          },
-        ]
-      : data;
+  // Every category gets its own slice — nothing is folded into an "Other"
+  // bucket, so a tap always maps back to exactly one real category.
+  const slices: DonutSlice[] = data;
 
   const [internalSel, setInternalSel] = useState<number | null>(null);
   const sel = selected !== undefined ? selected : internalSel; // controlled if a parent passes `selected`
@@ -60,12 +49,16 @@ export default function DonutChart({
   const r = (size - thickness) / 2;
   const c = size / 2;
   const circ = 2 * Math.PI * r;
-  const GAP = slices.length > 1 ? 3 : 0; // small visual gap between slices
+  // Visual gap between slices, scaled down as slices multiply — a fixed gap can
+  // exceed a thin slice's arc and erase it entirely once nothing is folded away.
+  const GAP = slices.length > 1 ? Math.min(3, (circ / slices.length) * 0.3) : 0;
 
   let acc = 0;
   const segs = slices.map((d, i) => {
     const full = (d.amount / total) * circ;
-    const seg = { ...d, i, frac: d.amount / total, draw: Math.max(0, full - GAP), offset: -acc };
+    // any slice with a real amount keeps at least a hairline, so it stays
+    // visible and tappable however small its share
+    const seg = { ...d, i, frac: d.amount / total, draw: full > 0 ? Math.max(1, full - GAP) : 0, offset: -acc };
     acc += full;
     return seg;
   });

@@ -10,6 +10,7 @@ import { useStore, newId } from '../../store';
 import { calcSalary } from '../../salary';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField } from '../components/inputs';
+import { AccountChips } from '../components/AccountPicker';
 import { useDialog } from '../components/Dialog';
 
 function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string }; onClose: () => void }) {
@@ -20,6 +21,7 @@ function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: s
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<'expense' | 'income'>('expense');
   const [catId, setCatId] = useState<string | null>(null);
+  const [accountId, setAccountId] = useState<string | null>(null);
   const [day, setDay] = useState('1');
   const [salMode, setSalMode] = useState<'net' | 'gross'>('net');
   const [tax, setTax] = useState('');
@@ -30,6 +32,7 @@ function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: s
       setAmount(editing ? String(editing.amount / 100) : '');
       setType(editing?.type ?? 'expense');
       setCatId(editing?.categoryId ?? null);
+      setAccountId(editing?.accountId ?? null);
       setDay(editing ? String(editing.dayOfMonth) : '1');
       setSalMode('net');
       setTax('');
@@ -44,7 +47,7 @@ function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: s
   const dayNum = Math.min(28, Math.max(1, Math.round(parseFloat(day) || 1)));
   const save = () => {
     if (!nameOk || amtSen == null) return;
-    const patch = { name: name.trim(), amount: amtSen, type, categoryId: type === 'expense' ? catId : null, dayOfMonth: dayNum };
+    const patch = { name: name.trim(), amount: amtSen, type, categoryId: type === 'expense' ? catId : null, accountId, dayOfMonth: dayNum };
     if (editing) dispatch({ type: 'updateRecurring', id: editing.id, patch });
     else dispatch({ type: 'addRecurring', rule: { id: newId(), ...patch, lastPostedMonth: null } });
     onClose();
@@ -134,6 +137,9 @@ function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: s
           </ScrollView>
         </>
       ) : null}
+
+      <Text style={styles.fieldLabel}>{type === 'income' ? 'Received into' : 'Paid from'}</Text>
+      <AccountChips value={accountId} onChange={setAccountId} />
 
       <Text style={styles.fieldLabel}>Day of month (1–28)</Text>
       <View style={styles.field}>

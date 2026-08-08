@@ -11,7 +11,10 @@ import React, {
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type TxnType = 'expense' | 'income';
+// 'transfer' moves money between your own accounts. It is neither income nor
+// spending — it must never reach a total, only a per-account balance. Classify
+// with byType() from src/lib/txnType so a missed case is a compile error.
+export type TxnType = 'expense' | 'income' | 'transfer';
 
 export type Txn = {
   id: string;
@@ -20,6 +23,12 @@ export type Txn = {
   type: TxnType;
   note: string;
   date: number;
+  // Which AssetAccount the money left from / landed in. Optional: null means
+  // "unassigned", which still counts toward every total — it just can't be
+  // placed in a particular account when breaking the money down by location.
+  accountId: string | null;
+  // Destination account; only meaningful on a transfer, null otherwise.
+  toAccountId: string | null;
 };
 
 export type Category = {
@@ -54,10 +63,58 @@ export type Recurring = {
   id: string;
   name: string;
   amount: number;        // sen
-  type: TxnType;
+  type: 'expense' | 'income'; // deliberately narrower than TxnType — no recurring transfers
   categoryId: string | null;
+  accountId: string | null; // stamped onto each transaction this rule posts
   dayOfMonth: number;    // 1–28
   lastPostedMonth: number | null; // monthKey (year*12+month) last auto-posted
+};
+
+// --- assets register ---
+// What you actually own, recorded by hand every so often, so the real total can
+// be checked against the savings the app computes.
+
+// A user-defined grouping for asset accounts (Bank, E-wallet, Cash, Investment…).
+export type AssetCategory = {
+  id: string;
+  name: string;
+  icon: string;   // MaterialCommunityIcons name
+  color: string;
+};
+
+// One place your money sits (Maybank, Touch 'n Go, Stashaway). `archived` keeps
+// a closed account out of new records without erasing it from the old ones.
+export type AssetAccount = {
+  id: string;
+  categoryId: string; // AssetCategory.id
+  name: string;
+  archived: boolean;
+};
+
+// One account's balance inside a record. It has no id of its own — it is created,
+// edited and deleted with its record, and nothing ever queries across records.
+export type AssetBalance = {
+  accountId: string;
+  amount: number; // sen
+};
+
+// A dated snapshot of what you owned. `date` is the as-of date you picked;
+// `createdAt` only breaks ties when two records share a date, so it is stamped
+// once and never changed.
+//
+// `computedSaved` + `computedLeft` are what the record reconciles against, both
+// frozen at save time because each is a running figure that can't be
+// reconstructed for a past date. The money in your accounts is the money set
+// aside in goals PLUS the month's income you haven't spent yet, so comparing
+// against goals alone would always look like a large unexplained surplus.
+export type AssetRecord = {
+  id: string;
+  name: string;          // label, e.g. "End of June"
+  date: number;          // epoch ms
+  createdAt: number;     // epoch ms
+  computedSaved: number; // sen — total saved across goals when this was recorded
+  computedLeft: number;  // sen — that month's left-to-spend; negative when overspent
+  balances: AssetBalance[];
 };
 
 // Income is dated history: each entry takes effect from its month and carries
@@ -82,10 +139,13 @@ export type State = {
   sweepEnabled: boolean;      // auto-move each finished month's leftover into savings
   sweepGoalId: string | null; // the goal leftover sweeps into (auto-created on first sweep)
   sweptThrough: number;       // monthKey of the latest month already swept
+  assetCategories: AssetCategory[]; // groupings for the assets register
+  assetAccounts: AssetAccount[];    // the individual places money sits
+  assetRecords: AssetRecord[];      // dated snapshots of what you own
 };
 
 // starts completely empty — you fill it with your own numbers
-const initialState: State = { income: 0, grossSalary: 0, incomeHistory: [], categories: [], transactions: [], goals: [], recurring: [], savings: [], sweepEnabled: true, sweepGoalId: null, sweptThrough: 0 };
+const initialState: State = { income: 0, grossSalary: 0, incomeHistory: [], categories: [], transactions: [], goals: [], recurring: [], savings: [], sweepEnabled: true, sweepGoalId: null, sweptThrough: 0, assetCategories: [], assetAccounts: [], assetRecords: [] };
 
 // monthKey: a single comparable integer per calendar month (year*12 + month).
 const mk = (ts: number) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
@@ -115,6 +175,15 @@ type Action =
   | { type: 'updateRecurring'; id: string; patch: Partial<Recurring> }
   | { type: 'deleteRecurring'; id: string }
   | { type: 'postRecurring'; txns: Txn[]; ids: string[]; month: number }
+  | { type: 'addAssetCategory'; category: AssetCategory }
+  | { type: 'updateAssetCategory'; id: string; patch: Partial<AssetCategory> }
+  | { type: 'deleteAssetCategory'; id: string }
+  | { type: 'addAssetAccount'; account: AssetAccount }
+  | { type: 'updateAssetAccount'; id: string; patch: Partial<AssetAccount> }
+  | { type: 'deleteAssetAccount'; id: string }
+  | { type: 'addAssetRecord'; record: AssetRecord }
+  | { type: 'updateAssetRecord'; id: string; patch: Partial<AssetRecord> }
+  | { type: 'deleteAssetRecord'; id: string }
   | { type: 'importState'; raw: any }
   | { type: 'reset' };
 
@@ -234,6 +303,44 @@ function reducer(state: State, action: Action): State {
           action.ids.includes(r.id) ? { ...r, lastPostedMonth: action.month } : r
         ),
       };
+    // Assets register. No cascades here: the UI only offers a real delete when
+    // nothing references the row (an account still used by a record is archived
+    // instead), so stripping balances out of past records can never happen.
+    case 'addAssetCategory':
+      return { ...state, assetCategories: [...state.assetCategories, action.category] };
+    case 'updateAssetCategory':
+      return {
+        ...state,
+        assetCategories: state.assetCategories.map((c) => (c.id === action.id ? { ...c, ...action.patch } : c)),
+      };
+    case 'deleteAssetCategory':
+      return { ...state, assetCategories: state.assetCategories.filter((c) => c.id !== action.id) };
+    case 'addAssetAccount':
+      return { ...state, assetAccounts: [...state.assetAccounts, action.account] };
+    case 'updateAssetAccount':
+      return {
+        ...state,
+        assetAccounts: state.assetAccounts.map((a) => (a.id === action.id ? { ...a, ...action.patch } : a)),
+      };
+    case 'deleteAssetAccount':
+      // Transactions that pointed here fall back to unassigned. Unlike a record
+      // balance, dropping the reference changes no total — the money is still
+      // counted, it just stops being attributable to an account.
+      return {
+        ...state,
+        assetAccounts: state.assetAccounts.filter((a) => a.id !== action.id),
+        transactions: state.transactions.map((t) => (t.accountId === action.id ? { ...t, accountId: null } : t)),
+        recurring: state.recurring.map((r) => (r.accountId === action.id ? { ...r, accountId: null } : r)),
+      };
+    case 'addAssetRecord':
+      return { ...state, assetRecords: [action.record, ...state.assetRecords] };
+    case 'updateAssetRecord':
+      return {
+        ...state,
+        assetRecords: state.assetRecords.map((r) => (r.id === action.id ? { ...r, ...action.patch } : r)),
+      };
+    case 'deleteAssetRecord':
+      return { ...state, assetRecords: state.assetRecords.filter((r) => r.id !== action.id) };
     case 'importState':
       return loadState(action.raw);
     case 'reset':
@@ -248,11 +355,30 @@ function reducer(state: State, action: Action): State {
 // or dropped so a corrupt save can never crash the app.
 function loadState(parsed: any): State {
   if (!parsed || typeof parsed !== 'object') return initialState;
-  const old = parsed.version !== 2;
+  // Pre-v2 only. Written as >= so a future version bump doesn't fall into the
+  // migration branch and multiply every stored amount by 100.
+  const old = !(Number(parsed.version) >= 2);
   const amt = (v: any) => {
     const n = Number(v);
     if (!isFinite(n) || n < 0) return 0;
     return old ? Math.round(n * 100) : Math.round(n);
+  };
+  // same migration, but keeps the sign — for figures that can legitimately go
+  // negative, like a month where you overspent
+  const signed = (v: any) => {
+    const n = Number(v);
+    if (!isFinite(n)) return 0;
+    return old ? Math.round(n * 100) : Math.round(n);
+  };
+  // No date may be in the future. The pickers already forbid it, but a restored
+  // backup or a device whose clock ran ahead could still carry one — and a
+  // future-dated record would win every "latest" comparison and hijack the
+  // anchor for every account.
+  const endToday = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime(); })();
+  const pastTs = (v: any, fallback: number) => {
+    const n = Number(v);
+    if (!isFinite(n)) return fallback;
+    return Math.min(n, endToday);
   };
   const categories: Category[] = Array.isArray(parsed.categories)
     ? parsed.categories
@@ -267,14 +393,18 @@ function loadState(parsed: any): State {
     : [];
   const transactions: Txn[] = Array.isArray(parsed.transactions)
     ? parsed.transactions
-        .filter((t: any) => t && typeof t.id === 'string' && (t.type === 'income' || t.type === 'expense'))
+        // transfer MUST be listed here — omitting it deletes every transfer on
+        // the next app launch, since this is a whitelist rebuild
+        .filter((t: any) => t && typeof t.id === 'string' && (t.type === 'income' || t.type === 'expense' || t.type === 'transfer'))
         .map((t: any) => ({
           id: t.id,
           amount: amt(t.amount),
           categoryId: typeof t.categoryId === 'string' ? t.categoryId : null,
           type: t.type,
           note: typeof t.note === 'string' ? t.note : '',
-          date: typeof t.date === 'number' && isFinite(t.date) ? t.date : Date.now(),
+          date: pastTs(t.date, Date.now()),
+          accountId: typeof t.accountId === 'string' ? t.accountId : null,
+          toAccountId: t.type === 'transfer' && typeof t.toAccountId === 'string' ? t.toAccountId : null,
         }))
     : [];
   const goals: Goal[] = Array.isArray(parsed.goals)
@@ -300,6 +430,7 @@ function loadState(parsed: any): State {
           amount: amt(r.amount),
           type: r.type,
           categoryId: typeof r.categoryId === 'string' ? r.categoryId : null,
+          accountId: typeof r.accountId === 'string' ? r.accountId : null,
           dayOfMonth: Math.min(28, Math.max(1, Math.round(Number(r.dayOfMonth) || 1))),
           lastPostedMonth: typeof r.lastPostedMonth === 'number' ? r.lastPostedMonth : null,
         }))
@@ -334,6 +465,56 @@ function loadState(parsed: any): State {
           month: typeof s.month === 'number' && isFinite(s.month) ? Math.round(s.month) : mk(Date.now()),
         }))
     : [];
+  const assetCategories: AssetCategory[] = Array.isArray(parsed.assetCategories)
+    ? parsed.assetCategories
+        .filter((c: any) => c && typeof c.id === 'string')
+        .map((c: any) => ({
+          id: c.id,
+          name: String(c.name ?? 'Assets').slice(0, 40),
+          icon: typeof c.icon === 'string' ? c.icon : 'bank',
+          color: typeof c.color === 'string' ? c.color : '#3B82F6',
+        }))
+    : [];
+  const assetCatIds = new Set(assetCategories.map((c) => c.id));
+  const assetAccounts: AssetAccount[] = Array.isArray(parsed.assetAccounts)
+    ? parsed.assetAccounts
+        .filter((a: any) => a && typeof a.id === 'string' && typeof a.categoryId === 'string' && assetCatIds.has(a.categoryId))
+        .map((a: any) => ({
+          id: a.id,
+          categoryId: a.categoryId,
+          name: String(a.name ?? 'Account').slice(0, 40),
+          archived: a.archived === true,
+        }))
+    : [];
+  // Balances are deliberately NOT pruned against assetAccounts: dropping a line
+  // whose account was removed would silently rewrite a past total. They are
+  // rendered as "(removed account)" instead. They are deduped by accountId
+  // (last wins) so a malformed backup can't double-count one account.
+  const assetRecords: AssetRecord[] = Array.isArray(parsed.assetRecords)
+    ? parsed.assetRecords
+        .filter((r: any) => r && typeof r.id === 'string')
+        .map((r: any) => {
+          const date = pastTs(r.date, Date.now());
+          const byAccount = new Map<string, number>();
+          if (Array.isArray(r.balances)) {
+            for (const b of r.balances) {
+              if (!b || typeof b.accountId !== 'string') continue;
+              byAccount.set(b.accountId, amt(b.amount));
+            }
+          }
+          return {
+            id: r.id,
+            name: String(r.name ?? 'Record').slice(0, 40),
+            date,
+            createdAt: pastTs(r.createdAt, date),
+            computedSaved: amt(r.computedSaved),
+            // signed, not amt(): an overspent month is legitimately negative and
+            // amt() would clamp it to zero
+            computedLeft: signed(r.computedLeft),
+            balances: [...byAccount].map(([accountId, amount]) => ({ accountId, amount })),
+          };
+        })
+    : [];
   const latest = incomeHistory.length ? incomeHistory[incomeHistory.length - 1] : null;
   const sweepGoalId = typeof parsed.sweepGoalId === 'string' && goalIds.has(parsed.sweepGoalId) ? parsed.sweepGoalId : null;
   return {
@@ -349,6 +530,9 @@ function loadState(parsed: any): State {
     sweepGoalId,
     // existing data: start sweeping from next month-end (no surprise retroactive sweep)
     sweptThrough: typeof parsed.sweptThrough === 'number' && isFinite(parsed.sweptThrough) ? Math.round(parsed.sweptThrough) : mk(Date.now()) - 1,
+    assetCategories,
+    assetAccounts,
+    assetRecords,
   };
 }
 
@@ -432,3 +616,89 @@ export const savedInMonth = (s: State, goalId: string, month: number) =>
 // Total saved across all goals in a given month — this reduces that month's left-to-spend.
 export const savingsForMonth = (s: State, month: number) =>
   s.savings.filter((e) => e.month === month).reduce((a, e) => a + e.amount, 0);
+
+// --- assets register ---
+// What a record adds up to (sen).
+export const assetTotal = (r: AssetRecord) => r.balances.reduce((a, b) => a + b.amount, 0);
+
+// Records newest first: latest as-of date wins, and when two share a date the
+// one saved later wins. This single ordering decides both the history list and
+// which record represents a month.
+export const sortedAssetRecords = (s: State): AssetRecord[] =>
+  [...s.assetRecords].sort((a, b) => b.date - a.date || b.createdAt - a.createdAt);
+
+// The most recent record overall (what a new record prefills from), or null.
+export const latestAssetRecord = (s: State): AssetRecord | null => sortedAssetRecords(s)[0] ?? null;
+
+// The record that represents a month, or null when nothing was recorded then.
+// A month with no record is a gap, never a zero.
+export const assetRecordForMonth = (s: State, month: number): AssetRecord | null =>
+  sortedAssetRecords(s).find((r) => mk(r.date) === month) ?? null;
+
+// Total saved across every goal right now — the figure frozen onto a record as
+// `computedSaved` so past records still reconcile against what was true then.
+export const goalsSavedTotal = (s: State) => s.goals.reduce((a, g) => a + g.saved, 0);
+
+// THE computed-assets figure — the single number the app calls "what you have".
+// Money set aside in goals, plus the month's income not yet spent. Per-account
+// balances are a breakdown of this, never a competing total. Untagged
+// transactions are fully counted here, which is why tagging is optional.
+export const computedAssets = (s: State, month: number) => goalsSavedTotal(s) + leftToSpendIn(s, month);
+
+// The most recent record that actually holds a balance for this account, and
+// that balance. Records may deliberately omit accounts, so anchors differ per
+// account. null means the account has never been recorded — that is "unknown",
+// NOT zero: treating it as zero would show a confidently wrong balance for an
+// account you only ever spend from.
+export const anchorFor = (s: State, accountId: string): { date: number; amount: number } | null => {
+  for (const r of sortedAssetRecords(s)) {
+    const b = r.balances.find((x) => x.accountId === accountId);
+    if (b) return { date: r.date, amount: b.amount };
+  }
+  return null;
+};
+
+// Start-of-day for a timestamp. Balances are compared by DAY, never by exact
+// time: a hand-typed balance means "what I had at the end of that day", and the
+// date controls mix noon (calendar pick) with the current time ("today"), so a
+// raw timestamp compare would make the hour you happened to tap load-bearing.
+const startOfDay = (ts: number) => { const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+
+// What an account holds now: its last recorded balance plus everything tagged to
+// it since. With no record to anchor to it still returns the net of what you
+// tagged, with `since: null` marking it as a flow rather than a true balance —
+// otherwise tagging a transaction would never move it out of the residual, which
+// is the whole point of tagging.
+export const computedBalance = (s: State, accountId: string): { amount: number; since: number | null } => {
+  const anchor = anchorFor(s, accountId);
+  // -Infinity when unanchored, so every tagged flow counts
+  const cutoff = anchor ? startOfDay(anchor.date) : -Infinity;
+  let amount = anchor ? anchor.amount : 0;
+  for (const t of s.transactions) {
+    if (startOfDay(t.date) <= cutoff) continue; // that day is already inside the snapshot
+    if (t.type === 'expense') { if (t.accountId === accountId) amount -= t.amount; }
+    else if (t.type === 'income') { if (t.accountId === accountId) amount += t.amount; }
+    else { // transfer — one row, both sides
+      if (t.accountId === accountId) amount -= t.amount;
+      if (t.toAccountId === accountId) amount += t.amount;
+    }
+  }
+  return { amount, since: anchor ? anchor.date : null };
+};
+
+// A month's income that hasn't been spent or set aside yet — the same figure Home
+// shows as "left to spend". Money still sitting in your accounts, so a record has
+// to count it or every reconciliation looks short by a month's float. Goes
+// negative when you overspent that month. This month's savings contributions are
+// subtracted here and counted in goalsSavedTotal, so nothing is double-counted.
+export const leftToSpendIn = (s: State, month: number) => {
+  let spent = 0;
+  let extra = 0;
+  for (const t of s.transactions) {
+    if (mk(t.date) !== month) continue;
+    // explicit per type: a transfer is neither, it just moves your own money
+    if (t.type === 'expense') spent += t.amount;
+    else if (t.type === 'income') extra += t.amount;
+  }
+  return incomeAt(s, month).income + extra - spent - savingsForMonth(s, month);
+};

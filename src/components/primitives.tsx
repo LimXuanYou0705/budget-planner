@@ -6,8 +6,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { fmtDate, tick } from '../lib/format';
+import { byType } from '../lib/txnType';
 import type { IconName } from '../lib/format';
-import type { Category, Txn } from '../../store';
+import type { Category, Txn, AssetAccount } from '../../store';
 
 const FONT_BY_WEIGHT: Record<string, string> = {
   '400': 'IBMPlexSans_400Regular',
@@ -128,21 +129,44 @@ function SectionHeader({ title, action, onAction }: { title: string; action?: st
   );
 }
 
-const TxnRow = memo(function TxnRow({ t, categories, showDate = true }: { t: Txn; categories: Category[]; showDate?: boolean }) {
+const TxnRow = memo(function TxnRow({ t, categories, showDate = true, accounts }: { t: Txn; categories: Category[]; showDate?: boolean; accounts?: AssetAccount[] }) {
   const cat = categories.find((c) => c.id === t.categoryId);
-  const isIncome = t.type === 'income';
+  // "where the money moved" — only rendered when the caller passes accounts
+  const nameOf = (id: string | null) => (id ? accounts?.find((a) => a.id === id)?.name : undefined);
+  const acct = accounts
+    ? byType(t, {
+        income: () => (nameOf(t.accountId) ? `into ${nameOf(t.accountId)}` : undefined),
+        expense: () => (nameOf(t.accountId) ? `from ${nameOf(t.accountId)}` : undefined),
+        transfer: () => (nameOf(t.accountId) || nameOf(t.toAccountId)
+          ? `${nameOf(t.accountId) ?? '?'} → ${nameOf(t.toAccountId) ?? '?'}`
+          : undefined),
+      })
+    : undefined;
+  // A transfer is its own thing: neutral colour and no sign, because the money
+  // never left your hands — showing it red would read as spending.
+  const look = byType(t, {
+    income: () => ({ color: C.positive, icon: 'cash-plus', title: 'Income', sign: '+' }),
+    expense: () => ({ color: cat?.color ?? C.muted, icon: cat?.icon ?? 'shape-outline', title: cat?.name ?? 'Uncategorized', sign: '−' }),
+    transfer: () => ({ color: C.inkSoft, icon: 'swap-horizontal', title: 'Transfer', sign: '' }),
+  });
   // under a day header the date is redundant — show just the note then
   const sub = showDate ? (t.note ? `${t.note} · ${fmtDate(t.date)}` : fmtDate(t.date)) : t.note;
   return (
     <View style={styles.txnRow}>
-      <View style={[styles.txnIc, { backgroundColor: tint(isIncome ? C.positive : cat?.color ?? C.muted, '22') }]}>
-        <MaterialCommunityIcons name={(isIncome ? 'cash-plus' : cat?.icon ?? 'shape-outline') as any} size={18} color={isIncome ? C.positive : cat?.color ?? C.muted} />
+      <View style={[styles.txnIc, { backgroundColor: tint(look.color, '22') }]}>
+        <MaterialCommunityIcons name={look.icon as any} size={18} color={look.color} />
       </View>
       <View style={styles.flex}>
-        <Text style={styles.txnName}>{isIncome ? 'Income' : cat?.name ?? 'Uncategorized'}</Text>
+        <Text style={styles.txnName}>{look.title}</Text>
         {sub ? <Text style={styles.txnDate} numberOfLines={1}>{sub}</Text> : null}
+        {acct ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
+            <Ionicons name="wallet-outline" size={11} color={C.faint} />
+            <Text style={[styles.txnDate, { marginTop: 0, color: C.faint }]} numberOfLines={1}>{acct}</Text>
+          </View>
+        ) : null}
       </View>
-      <Text style={[styles.txnAmt, { color: isIncome ? C.positive : C.danger, fontVariant: ['tabular-nums'] }]}>{isIncome ? '+' : '−'}RM{money(t.amount)}</Text>
+      <Text style={[styles.txnAmt, { color: t.type === 'expense' ? C.danger : look.color, fontVariant: ['tabular-nums'] }]}>{look.sign}RM{money(t.amount)}</Text>
     </View>
   );
 });

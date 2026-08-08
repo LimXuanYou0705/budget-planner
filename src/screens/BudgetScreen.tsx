@@ -6,12 +6,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey } from '../lib/format';
-import { useStore, totalBudgeted, savingsForMonth, savedInMonth } from '../../store';
+import { useStore, totalBudgeted, savingsForMonth, savedInMonth, leftToSpendIn } from '../../store';
 import { PressableScale, Card, GButton, EmptyState, SectionHeader, Bar, Text } from '../components/primitives';
 import { SavingsTotalCard } from '../components/charts';
 import { ContributeSheet } from '../sheets/ContributeSheet';
 
-function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month, jump, onJumped }: any) {
+function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month, jump, onJumped, go, openAssets }: any) {
   const { state } = useStore();
   const ym = month;
   const budgeted = totalBudgeted(state);
@@ -20,6 +20,10 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
   const hasGoals = state.goals.length > 0;
   const totalSaved = state.goals.reduce((a: number, g: any) => a + g.saved, 0);
   const saved = savingsForMonth(state, ym);
+  // Always "now", not the month being browsed: goal.saved is a running total, so
+  // pairing it with an old month's leftover would be a meaningless mixture.
+  const leftNow = leftToSpendIn(state, monthKey(Date.now()));
+  const computed = totalSaved + leftNow;
   const [contribId, setContribId] = useState<string | null>(null);
   const { spentByCat, uncatSpent } = useMemo(() => {
     const map = new Map<string, number>();
@@ -74,6 +78,30 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
         <Text style={styles.assignBig}>RM {money(Math.abs(toAssign))}</Text>
         <Text style={[styles.assignLabel, { color: assignColor }]}>{assignLabel}</Text>
       </LinearGradient>
+
+      {/* What you actually hold right now, derived rather than typed in: money set
+          aside in goals plus this month's unspent income. Moves as you spend.
+          Rendered unconditionally — a card that appears late would leave the
+          jump-to-section offsets below it stale. */}
+      <PressableScale onPress={openAssets} style={[styles.card, { marginTop: 16 }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <Text style={[styles.savTotLabel, { flex: 1 }]}>COMPUTED ASSETS</Text>
+          <Ionicons name="chevron-forward" size={16} color={C.faint} />
+        </View>
+        <Text style={styles.savTotBig}>RM{money(computed)}</Text>
+        <View style={{ flexDirection: 'row', marginTop: 12, gap: 10 }}>
+          <View style={styles.flex}>
+            <Text style={styles.incomeLabel}>Tracked in goals</Text>
+            <Text style={styles.tcAmt}>RM{money(totalSaved)}</Text>
+          </View>
+          <View style={styles.flex}>
+            <Text style={styles.incomeLabel}>Left to spend</Text>
+            <Text style={[styles.tcAmt, leftNow < 0 && { color: C.danger }]}>
+              {leftNow < 0 ? '−' : ''}RM{money(Math.abs(leftNow))}
+            </Text>
+          </View>
+        </View>
+      </PressableScale>
 
       <View onLayout={(e) => { yRef.current.goals = e.nativeEvent.layout.y; }}>
         <SectionHeader title="Savings & Goals" action={hasGoals ? '+ Add' : undefined} onAction={() => openGoal()} />
