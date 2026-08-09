@@ -5,7 +5,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { parseNonNeg, tick, monthKey } from '../lib/format';
-import { useStore, newId, sortedAssetRecords, latestAssetRecord, goalsSavedTotal, leftToSpendIn } from '../../store';
+import { useStore, newId, sortedAssetRecords, latestAssetRecord, goalsSavedTotal, totalLeftToSpend } from '../../store';
 import type { AssetAccount } from '../../store';
 import { Text, Card, GButton, PressableScale, EmptyState } from '../components/primitives';
 import { AmountField, DateField } from '../components/inputs';
@@ -90,7 +90,9 @@ function AssetRecordScreen({ go, recordId, openAccount }: any) {
     // Freeze what the app believes right now, for the month this record is dated
     // in — both figures move over time and can't be recomputed for a past date.
     const computedSaved = goalsSavedTotal(state);
-    const computedLeft = leftToSpendIn(state, monthKey(safeDate));
+    // every month's leftover, not just this record's month — it must match the
+    // headline the reconciliation compares against
+    const computedLeft = totalLeftToSpend(state);
     if (editing) {
       // createdAt is never re-stamped — it is the tiebreak between two records
       // that share a date, so editing must not reshuffle the history.
@@ -154,24 +156,28 @@ function AssetRecordScreen({ go, recordId, openAccount }: any) {
       </View>
 
       <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <Text style={styles.fieldLabel}>Name</Text>
-        <TextInput value={name} onChangeText={setName} placeholder="e.g. End of June" placeholderTextColor={C.faint} style={styles.field} maxLength={48} />
-        {name.trim().length > 40 ? <Text style={styles.errText}>Keep the name under 40 characters.</Text> : null}
+        {/* Details sit on a card so the inputs (which use the page background
+            colour) actually read as inputs rather than blending in. */}
+        <Card style={{ marginTop: 6 }}>
+          <Text style={[styles.fieldLabel, { marginTop: 0 }]}>Name</Text>
+          <TextInput value={name} onChangeText={setName} placeholder="e.g. End of June" placeholderTextColor={C.faint} style={styles.field} maxLength={48} />
+          {name.trim().length > 40 ? <Text style={styles.errText}>Keep the name under 40 characters.</Text> : null}
 
-        <Text style={styles.fieldLabel}>As of</Text>
-        <DateField value={date} onChange={setDate} />
+          <Text style={styles.fieldLabel}>As of</Text>
+          <DateField value={date} onChange={setDate} />
 
-        {prefilledFrom ? (
-          <Text style={[styles.subHint, { marginTop: 10, marginBottom: 0 }]}>Prefilled from “{prefilledFrom}” — update what changed.</Text>
-        ) : null}
-        {/* Offered when the date points at a different record than the one already
-            copied in, so backdating can pull the right figures without silently
-            overwriting anything the user has typed. */}
-        {copySource && copySource.name !== prefilledFrom ? (
-          <Pressable onPress={copyFrom} style={{ alignSelf: 'flex-start', marginTop: 10 }}>
-            <Text style={{ color: C.primary, fontWeight: '700', fontSize: 13 }}>Copy amounts from “{copySource.name}”</Text>
-          </Pressable>
-        ) : null}
+          {prefilledFrom ? (
+            <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12, marginTop: 12 }}>Prefilled from “{prefilledFrom}” — update what changed.</Text>
+          ) : null}
+          {/* Offered when the date points at a different record than the one already
+              copied in, so backdating can pull the right figures without silently
+              overwriting anything the user has typed. */}
+          {copySource && copySource.name !== prefilledFrom ? (
+            <Pressable onPress={copyFrom} style={{ alignSelf: 'flex-start', marginTop: 10 }}>
+              <Text style={{ color: C.primary, fontWeight: '700', fontSize: 13 }}>Copy amounts from “{copySource.name}”</Text>
+            </Pressable>
+          ) : null}
+        </Card>
 
         {state.assetAccounts.length === 0 ? (
           <Card style={{ paddingVertical: 8, marginTop: 18 }}>
@@ -183,23 +189,30 @@ function AssetRecordScreen({ go, recordId, openAccount }: any) {
           </Card>
         ) : null}
 
-        {groups.map(({ cat, accs }) => (
-          <View key={cat.id} style={{ marginTop: 18 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10, marginHorizontal: 4 }}>
-              <View style={[styles.rowIc, { backgroundColor: tint(cat.color, '22'), marginRight: 0 }]}>
-                <MaterialCommunityIcons name={cat.icon as any} size={18} color={cat.color} />
+        {/* One card per category, with its running total in the header — mirrors
+            the Computed tab, and gives the amount fields a surface to sit on so
+            they don't disappear into the page background. */}
+        {groups.map(({ cat, accs }) => {
+          const catTotal = accs.reduce((a, x) => a + parseNonNeg(amounts[x.id] ?? ''), 0);
+          return (
+            <Card key={cat.id} style={{ marginTop: 16 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={[styles.rowIc, { backgroundColor: tint(cat.color, '22'), marginRight: 0 }]}>
+                  <MaterialCommunityIcons name={cat.icon as any} size={18} color={cat.color} />
+                </View>
+                <Text style={[styles.cardTitle, { flex: 1, marginBottom: 0 }]} numberOfLines={1}>{cat.name}</Text>
+                <Text style={styles.histAmt}>RM{money(catTotal)}</Text>
               </View>
-              <Text style={styles.sectionT}>{cat.name}</Text>
-            </View>
-            {accs.map(renderLine)}
-          </View>
-        ))}
+              <View style={{ marginTop: 14 }}>{accs.map(renderLine)}</View>
+            </Card>
+          );
+        })}
 
         {orphans.length > 0 ? (
-          <View style={{ marginTop: 18 }}>
-            <Text style={styles.sectionT}>Removed accounts</Text>
+          <Card style={{ marginTop: 16 }}>
+            <Text style={[styles.cardTitle, { marginBottom: 14 }]}>Removed accounts</Text>
             {orphans.map((id) => (
-              <View key={id} style={{ marginBottom: 10, marginTop: 8 }}>
+              <View key={id} style={{ marginBottom: 10 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
                   <Text style={[styles.rowName, { flex: 1, color: C.muted }]}>(removed account)</Text>
                   <Pressable onPress={() => dropAccount(id)} hitSlop={10}>
@@ -209,7 +222,7 @@ function AssetRecordScreen({ go, recordId, openAccount }: any) {
                 <AmountField value={amounts[id] ?? ''} onChangeText={(v) => setAmt(id, v)} label="Removed account" />
               </View>
             ))}
-          </View>
+          </Card>
         ) : null}
 
         {others.length + othersArchived.length > 0 ? (

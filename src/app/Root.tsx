@@ -5,8 +5,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import PagerView from 'react-native-pager-view';
 import { PALETTE } from '../../theme';
 import { styles, ThemeCtx } from '../theme/styles';
-import { monthKey, TABS } from '../lib/format';
-import { useStore, newId, incomeAt } from '../../store';
+import { monthKey, TABS, MONTHS } from '../lib/format';
+import { useStore, newId, incomeAt, standingIncomeFor, monthStartTs, monthEndTs } from '../../store';
+import type { Txn, SavingEntry } from '../../store';
 import { DialogProvider } from '../components/Dialog';
 import { HomeScreen } from '../screens/HomeScreen';
 import { BudgetScreen } from '../screens/BudgetScreen';
@@ -34,11 +35,12 @@ function Root() {
   const [tab, setTab] = useState('home');
   const [month, setMonth] = useState(monthKey(Date.now()));
   const [incomeOpen, setIncomeOpen] = useState(false);
-  const [catSheet, setCatSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
+  const [catSheet, setCatSheet] = useState<{ open: boolean; editId?: string; kind?: 'expense' | 'income' }>({ open: false });
   const [txnId, setTxnId] = useState<string | null>(null);
   const [goalSheet, setGoalSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
   const [recSheet, setRecSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
-  const openCategory = (id?: string) => setCatSheet({ open: true, editId: id });
+  // kind only matters when creating: an existing category keeps the list it is in
+  const openCategory = (id?: string, kind: 'expense' | 'income' = 'expense') => setCatSheet({ open: true, editId: id, kind });
   const openGoal = (id?: string) => setGoalSheet({ open: true, editId: id });
   const [budgetJump, setBudgetJump] = useState<string | null>(null);
   const goBudget = (section?: string) => { setBudgetJump(section ?? null); setTab('budget'); };
@@ -60,8 +62,20 @@ function Root() {
   const openAssets = (from = 'home', view: 'records' | 'computed' | 'accounts' = 'records') => {
     setAssetsFrom(from); setAssetsView(view); setTab('assets');
   };
+  // Add is an overlay too, so it unwinds to whatever opened it rather than
+  // dumping you on Home — logging a spend from Insights should hand Insights back.
+  const [addFrom, setAddFrom] = useState('home');
+  const openAdd = (from = tab) => {
+    if (from !== 'add') setAddFrom(from); // pressing ＋ while already here keeps the original
+    setTab('add');
+  };
   const [txnsFrom, setTxnsFrom] = useState('home');
-  const openTransactions = (from = 'home') => { setTxnsFrom(from); setTab('transactions'); };
+  // optional account to preselect in the list's filter: an id, or 'none' for
+  // the untagged worklist. null leaves it showing everything.
+  const [txnsAccount, setTxnsAccount] = useState<string | null>(null);
+  const openTransactions = (from = 'home', accountId: string | null = null) => {
+    setTxnsFrom(from); setTxnsAccount(accountId); setTab('transactions');
+  };
 
   // First-launch onboarding (flag persisted separately from the budget data).
   const [welcome, setWelcome] = useState(false);
@@ -101,6 +115,7 @@ function Root() {
       if (assetCatSheet.open) { setAssetCatSheet({ open: false }); return true; }
       if (incomeOpen) { setIncomeOpen(false); return true; }
       // overlay screens unwind to whatever opened them, not straight to Home
+      if (tab === 'add') { setTab(addFrom); return true; }
       if (tab === 'assetRecord') { setTab('assets'); return true; }
       if (tab === 'assets') { setTab(assetsFrom); return true; }
       if (tab === 'transactions') { setTab(txnsFrom); return true; }
@@ -109,7 +124,7 @@ function Root() {
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, incomeOpen, tab, assetsFrom, txnsFrom]);
+  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, incomeOpen, tab, assetsFrom, txnsFrom, addFrom]);
 
   // Auto-post recurring bills due this month (idempotent — guarded by lastPostedMonth).
   useEffect(() => {
@@ -127,9 +142,41 @@ function Root() {
       date: now,
       accountId: r.accountId ?? null, // the rule's account carries onto what it posts
       toAccountId: null,              // recurring rules are never transfers
+      origin: null,                   // you set the rule up; this isn't the salary
     }));
     dispatch({ type: 'postRecurring', txns, ids: due.map((r) => r.id), month });
   }, [state.recurring]);
+
+  // Post the monthly salary as a real income record, dated the 1st. Every plus
+  // and minus is then something you can see, edit, delete and reconcile against
+  // an account — income included, instead of it being a constant added out of
+  // sight. Idempotent: a month listed in salaryPosted is never posted again, so
+  // a record you delete stays deleted.
+  useEffect(() => {
+    const cur = monthKey(Date.now());
+    const posted = new Set(state.salaryPosted);
+    // Nothing is backfilled. Posting begins at the month the app first did it,
+    // so upgrading doesn't rewrite months you already reconciled.
+    const from = state.salaryPosted.length ? Math.min(...state.salaryPosted) : cur;
+    const txns: Txn[] = [];
+    for (let m = Math.max(from, cur - 11); m <= cur; m++) {
+      if (posted.has(m)) continue;
+      const inc = incomeAt(state, m).income;
+      if (inc <= 0) continue; // no income that month — nothing to record
+      txns.push({
+        id: newId(),
+        amount: inc,
+        categoryId: null,
+        type: 'income',
+        note: 'Monthly income',
+        date: monthStartTs(m),
+        accountId: state.salaryAccountId,
+        toAccountId: null,
+        origin: 'salary',
+      });
+    }
+    if (txns.length) dispatch({ type: 'postSalary', txns });
+  }, [state.salaryPosted, state.incomeHistory, state.salaryAccountId]);
 
   // Auto-sweep: when a month finishes, move its leftover (income − spent − saved)
   // into a Savings goal (auto-created on first sweep). Bounded to ~12 months back,
@@ -151,12 +198,16 @@ function Root() {
     for (const s of state.savings) savByM.set(s.month, (savByM.get(s.month) || 0) + s.amount);
     const pending: { month: number; amount: number }[] = [];
     for (let m = from; m <= cur - 1; m++) {
-      const inc = incomeAt(state, m).income + (incByM.get(m) || 0);
+      // standingIncomeFor, not incomeAt: a month whose salary is already an
+      // income row above would otherwise be counted twice over
+      const inc = standingIncomeFor(state, m) + (incByM.get(m) || 0);
       const leftover = inc - (expByM.get(m) || 0) - (savByM.get(m) || 0);
-      if (leftover > 0) pending.push({ month: m, amount: leftover });
+      // negative months sweep too: an overspend has to come out of savings, or
+      // the goals total would claim money that was already spent
+      if (leftover !== 0) pending.push({ month: m, amount: leftover });
     }
     if (pending.length === 0) {
-      dispatch({ type: 'applySweep', entries: [], newGoal: null, sweptThrough: cur - 1 });
+      dispatch({ type: 'applySweep', entries: [], txns: [], newGoal: null, sweptThrough: cur - 1 });
       return;
     }
     let goalId = state.sweepGoalId && state.goals.some((g) => g.id === state.sweepGoalId) ? state.sweepGoalId : null;
@@ -165,9 +216,29 @@ function Root() {
       goalId = newId();
       newGoal = { id: goalId, name: 'Savings', icon: 'piggy-bank', color: PALETTE[5], target: 0, monthlyTarget: 0, saved: 0, kind: 'savings' };
     }
-    const entries = pending.map((p) => ({ id: newId(), goalId: goalId as string, amount: p.amount, month: p.month }));
-    dispatch({ type: 'applySweep', entries, newGoal, sweptThrough: cur - 1 });
-  }, [state.sweepEnabled, state.sweptThrough, state.transactions, state.savings, state.incomeHistory]);
+    // Dated the last day of the month it came from, and labelled, so a sweep
+    // reads as a record you can find rather than an amount that appeared.
+    // A leftover is paired with a 'save' transaction, exactly like setting money
+    // aside by hand — same id on both halves, so deleting one removes the other.
+    // An overspend gets no transaction: the money was already spent and logged;
+    // this only takes it back out of the goal that was claiming it.
+    const txns: Txn[] = [];
+    const entries: SavingEntry[] = pending.map((p) => {
+      const note = `${p.amount >= 0 ? 'Leftover' : 'Overspend'} from ${MONTHS[((p.month % 12) + 12) % 12]}`;
+      const date = monthEndTs(p.month);
+      const txnId = p.amount > 0 ? newId() : null;
+      if (txnId) {
+        txns.push({
+          id: txnId, amount: p.amount, categoryId: null, type: 'save', note, date,
+          // where the leftover is sitting — the account the income landed in.
+          // Descriptive only: a 'save' never moves an account balance.
+          accountId: state.salaryAccountId, toAccountId: null, origin: null,
+        });
+      }
+      return { id: newId(), goalId: goalId as string, amount: p.amount, month: p.month, date, note, source: 'sweep', txnId };
+    });
+    dispatch({ type: 'applySweep', entries, txns, newGoal, sweptThrough: cur - 1 });
+  }, [state.sweepEnabled, state.sweptThrough, state.transactions, state.savings, state.incomeHistory, state.salaryPosted, state.salaryAccountId]);
 
   // Draggable pager — keep it in sync when the tab changes via the bar or FAB.
   const pagerRef = useRef<any>(null);
@@ -202,12 +273,13 @@ function Root() {
               openTxn={setTxnId}
               month={month}
               setMonth={setMonth}
+              openAdd={() => openAdd('home')}
               openAssets={() => openAssets('home')}
               openTransactions={() => openTransactions('home')}
             />
           </View>
           <View key="budget" style={styles.flex}>
-            <BudgetScreen openIncome={openIncome} openCategory={openCategory} openRecurring={openRecurring} openGoal={openGoal} month={month} jump={budgetJump} onJumped={() => setBudgetJump(null)} go={setTab} openAssets={() => openAssets('budget', 'computed')} />
+            <BudgetScreen openIncome={openIncome} openCategory={openCategory} openRecurring={openRecurring} openGoal={openGoal} openTxn={setTxnId} month={month} jump={budgetJump} onJumped={() => setBudgetJump(null)} go={setTab} openAssets={() => openAssets('budget', 'computed')} />
           </View>
           <View key="insights" style={styles.flex}>
             <InsightsScreen month={month} setMonth={setMonth} openTransactions={() => openTransactions('insights')} />
@@ -216,8 +288,10 @@ function Root() {
             <ProfileScreen openIncome={openIncome} go={setTab} openAssets={() => openAssets('profile')} />
           </View>
         </PagerView>
-        {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} openCategory={openCategory} /></View>}
-        {tab === 'transactions' && <View style={styles.overlay}><TransactionsScreen go={setTab} back={() => setTab(txnsFrom)} openTxn={setTxnId} /></View>}
+        {/* Backing out returns you where you came from; saving always lands on Home,
+            where the record you just made is waiting at the top of the list. */}
+        {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} back={() => setTab(addFrom)} openCategory={openCategory} openGoal={openGoal} /></View>}
+        {tab === 'transactions' && <View style={styles.overlay}><TransactionsScreen back={() => setTab(txnsFrom)} openTxn={setTxnId} initialAccount={txnsAccount} /></View>}
         {tab === 'assets' && (
           <View style={styles.overlay}>
             <AssetsScreen
@@ -227,7 +301,7 @@ function Root() {
               openAssetRecord={openAssetRecord}
               openAssetCategory={openAssetCategory}
               openAssetAccount={openAssetAccount}
-              openTransactions={() => openTransactions('assets')}
+              openTransactions={(accountId?: string) => openTransactions('assets', accountId ?? null)}
             />
           </View>
         )}
@@ -237,12 +311,12 @@ function Root() {
           </View>
         )}
       </View>
-      <TabBar tab={tab} setTab={setTab} />
+      <TabBar tab={tab} setTab={setTab} openAdd={openAdd} />
       <IncomeSheet visible={incomeOpen} onClose={() => setIncomeOpen(false)} />
       <CategorySheet sheet={catSheet} onClose={() => setCatSheet({ open: false })} />
       <GoalSheet sheet={goalSheet} onClose={() => setGoalSheet({ open: false })} />
       <RecurringSheet sheet={recSheet} onClose={() => setRecSheet({ open: false })} />
-      <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} />
+      <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} openGoal={() => { setTxnId(null); openGoal(); }} />
       <AssetCategorySheet sheet={assetCatSheet} onClose={() => setAssetCatSheet({ open: false })} />
       <AssetAccountSheet sheet={assetAccSheet} onClose={() => setAssetAccSheet({ open: false })} />
       <WhatsNewSheet visible={whatsNew} onClose={closeWhatsNew} />

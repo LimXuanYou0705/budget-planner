@@ -8,7 +8,7 @@ import { tick } from '../lib/format';
 import type { IconName } from '../lib/format';
 import { PressableScale, Text } from '../components/primitives';
 
-function TabBar({ tab, setTab }: { tab: string; setTab: (t: string) => void }) {
+function TabBar({ tab, setTab, openAdd }: { tab: string; setTab: (t: string) => void; openAdd: () => void }) {
   const Tab = ({ name, icon, iconOn, label }: { name: string; icon: IconName; iconOn: IconName; label: string }) => {
     const on = tab === name;
     return (
@@ -24,7 +24,7 @@ function TabBar({ tab, setTab }: { tab: string; setTab: (t: string) => void }) {
     <View style={styles.tabbar}>
       <Tab name="home" icon="home-outline" iconOn="home" label="Home" />
       <Tab name="budget" icon="wallet-outline" iconOn="wallet" label="Budget" />
-      <PressableScale onPress={() => setTab('add')}>
+      <PressableScale onPress={openAdd}>
         <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.fab, shadow.md]}>
           <Ionicons name="add" size={28} color="#fff" />
         </LinearGradient>

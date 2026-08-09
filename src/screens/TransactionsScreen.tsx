@@ -5,34 +5,39 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, money } from '../../theme';
 import { styles } from '../theme/styles';
 import { SHORT, tick } from '../lib/format';
-import { useStore } from '../../store';
+import { useStore, goalByTxn } from '../../store';
 import type { Txn } from '../../store';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
 import { AccountChips } from '../components/AccountPicker';
+import { TypeFilter, AccountFilter, matchesType, matchesAccount } from '../components/TxnFilters';
+import type { TxnFilter, AcctFilter } from '../components/TxnFilters';
 import { useDialog } from '../components/Dialog';
 
-function TransactionsScreen({ back, openTxn }: any) {
+function TransactionsScreen({ back, openTxn, initialAccount }: any) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<'all' | 'expense' | 'income' | 'transfer'>('all');
-  // null = every account; 'none' = only untagged (the backfill worklist)
-  const [acctFilter, setAcctFilter] = useState<string | null>(null);
+  const [filter, setFilter] = useState<TxnFilter>('all');
+  // Seeded from whoever opened the screen — e.g. tapping an account in Assets.
+  const [acctFilter, setAcctFilter] = useState<AcctFilter>(initialAccount ?? null);
   // bulk assign: a set of selected ids, or null when not in assign mode
   const [picked, setPicked] = useState<Set<string> | null>(null);
-  const filtered = useMemo(() => {
+  // Three lists, not one. Each chip row counts against everything in scope with
+  // the OTHER row applied, so its number answers "what do I get if I tap this?"
+  // rather than collapsing to zero the moment anything is picked.
+  const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
+    if (!q) return state.transactions;
     const nameOf = (id: string | null) => state.categories.find((c) => c.id === id)?.name ?? '';
-    return state.transactions.filter((t) => {
-      if (filter !== 'all' && t.type !== filter) return false;
-      if (acctFilter === 'none' && t.accountId) return false;
-      if (acctFilter && acctFilter !== 'none' && t.accountId !== acctFilter && t.toAccountId !== acctFilter) return false;
-      if (!q) return true;
-      return (t.note + ' ' + nameOf(t.categoryId)).toLowerCase().includes(q);
-    });
-  }, [state.transactions, state.categories, query, filter, acctFilter]);
+    return state.transactions.filter((t) => (t.note + ' ' + nameOf(t.categoryId)).toLowerCase().includes(q));
+  }, [state.transactions, state.categories, query]);
+  const typePool = useMemo(() => searched.filter((t) => matchesAccount(t, acctFilter)), [searched, acctFilter]);
+  const acctPool = useMemo(() => searched.filter((t) => matchesType(t, filter)), [searched, filter]);
+  const filtered = useMemo(() => typePool.filter((t) => matchesType(t, filter)), [typePool, filter]);
 
-  const untaggedCount = state.transactions.filter((t) => !t.accountId).length;
+  // txnId -> the goal it belongs to, so a 'save' or a fund payment can say
+  // which one on its row. Built once for the list, not per row.
+  const goalOf = useMemo(() => goalByTxn(state), [state.savings, state.goals]);
   const inAssign = picked !== null;
   const togglePick = (id: string) => {
     tick();
@@ -42,10 +47,37 @@ function TransactionsScreen({ back, openTxn }: any) {
       return n;
     });
   };
+  // The same rule the Add form enforces: a transfer needs two different accounts.
+  // Assigning "from" to a transfer that already moves money INTO that account
+  // would leave it sending money to itself — which the form refuses to let you
+  // create, so bulk assign must refuse to create it too.
+  const blocked = (t: Txn, accountId: string) => t.type === 'transfer' && t.toAccountId === accountId;
   const assignPicked = (accountId: string) => {
     if (!picked || picked.size === 0) return;
-    for (const id of picked) dispatch({ type: 'updateTransaction', id, patch: { accountId } });
-    setPicked(null);
+    const chosen = state.transactions.filter((t) => picked.has(t.id));
+    const ok = chosen.filter((t) => !blocked(t, accountId));
+    const bad = chosen.length - ok.length;
+    const name = state.assetAccounts.find((a) => a.id === accountId)?.name ?? 'that account';
+    const apply = () => {
+      for (const t of ok) dispatch({ type: 'updateTransaction', id: t.id, patch: { accountId } });
+      setPicked(null);
+    };
+    if (ok.length === 0) {
+      dialog('Can’t assign these', `Every transfer you picked already moves money into ${name}, and a transfer can't have the same account on both sides.`);
+      return;
+    }
+    if (bad > 0) {
+      dialog(
+        'Some can’t be assigned',
+        `${bad} transfer${bad === 1 ? '' : 's'} already move money into ${name}, and a transfer can't have the same account on both sides.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: `Assign the other ${ok.length}`, onPress: apply },
+        ],
+      );
+      return;
+    }
+    apply();
   };
   const del = (t: Txn) =>
     dialog(
@@ -122,45 +154,8 @@ function TransactionsScreen({ back, openTxn }: any) {
               </Pressable>
             ) : null}
           </View>
-          <View style={styles.filterRow}>
-            {(['all', 'expense', 'income', 'transfer'] as const).map((f) => (
-              <Pressable key={f} onPress={() => setFilter(f)} style={[styles.filterChip, filter === f && styles.filterChipOn]}>
-                <Text style={[styles.filterChipT, filter === f && { color: C.primary }]}>
-                  {f === 'all' ? 'All' : f === 'expense' ? 'Expenses' : f === 'income' ? 'Income' : 'Transfers'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-
-          {/* Accounts are user-defined and unbounded, so this row scrolls rather
-              than sharing the fixed row above. The wrapper owns the margin and
-              the content container the vertical padding: a horizontal ScrollView
-              in a flex column has no height of its own, and the chips carry a
-              downward shadow that gets clipped without that slack. */}
-          {state.assetAccounts.length > 0 ? (
-            <View style={{ marginBottom: 6 }}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8, paddingHorizontal: 18, paddingVertical: 6, alignItems: 'center' }}
-                keyboardShouldPersistTaps="handled"
-              >
-                <Pressable onPress={() => setAcctFilter(null)} style={[styles.filterChip, !acctFilter && styles.filterChipOn]}>
-                  <Text style={[styles.filterChipT, !acctFilter && { color: C.primary }]}>All accounts</Text>
-                </Pressable>
-                {untaggedCount > 0 ? (
-                  <Pressable onPress={() => setAcctFilter('none')} style={[styles.filterChip, acctFilter === 'none' && styles.filterChipOn]}>
-                    <Text style={[styles.filterChipT, acctFilter === 'none' && { color: C.primary }]}>Unassigned · {untaggedCount}</Text>
-                  </Pressable>
-                ) : null}
-                {state.assetAccounts.filter((a) => !a.archived).map((a) => (
-                  <Pressable key={a.id} onPress={() => setAcctFilter(a.id)} style={[styles.filterChip, acctFilter === a.id && styles.filterChipOn]}>
-                    <Text style={[styles.filterChipT, acctFilter === a.id && { color: C.primary }]}>{a.name}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          ) : null}
+          <TypeFilter value={filter} onChange={setFilter} pool={typePool} />
+          <AccountFilter value={acctFilter} onChange={setAcctFilter} pool={acctPool} />
 
           {/* Bulk assign — the only practical way to backfill history. */}
           {state.assetAccounts.length > 0 && filtered.length > 0 ? (
@@ -236,7 +231,7 @@ function TransactionsScreen({ back, openTxn }: any) {
                                   />
                                 ) : null}
                                 <View style={styles.flex}>
-                                  <TxnRow t={t} categories={state.categories} accounts={state.assetAccounts} />
+                                  <TxnRow t={t} categories={state.categories} accounts={state.assetAccounts} goalOf={goalOf} />
                                 </View>
                               </Pressable>
                             </View>

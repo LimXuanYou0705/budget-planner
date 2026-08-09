@@ -6,34 +6,50 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey } from '../lib/format';
-import { useStore, totalBudgeted, savingsForMonth, savedInMonth, leftToSpendIn } from '../../store';
+import { useStore, totalBudgeted, savingsForMonth, savedInMonth, totalLeftToSpend, categoriesOf } from '../../store';
 import { PressableScale, Card, GButton, EmptyState, SectionHeader, Bar, Text } from '../components/primitives';
 import { SavingsTotalCard } from '../components/charts';
 import { ContributeSheet } from '../sheets/ContributeSheet';
 
-function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month, jump, onJumped, go, openAssets }: any) {
+function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openTxn, month, jump, onJumped, go, openAssets }: any) {
   const { state } = useStore();
   const ym = month;
   const budgeted = totalBudgeted(state);
   const toAssign = state.income - budgeted;
-  const hasCats = state.categories.length > 0;
+  // The two lists are kept apart: an income category carries no budget, so it
+  // would only ever read "no budget set" among the spending cards.
+  const expenseCats = categoriesOf(state, 'expense');
+  const incomeCats = categoriesOf(state, 'income');
+  const hasCats = expenseCats.length > 0;
   const hasGoals = state.goals.length > 0;
   const totalSaved = state.goals.reduce((a: number, g: any) => a + g.saved, 0);
+  // sinking funds are earmarked for a bill, so they're reported apart from savings
+  const keepGoals = state.goals.filter((g) => g.kind !== 'sinking');
+  const sinkGoals = state.goals.filter((g) => g.kind === 'sinking');
+  const keepTotal = keepGoals.reduce((a, g) => a + g.saved, 0);
+  const committedTotal = sinkGoals.reduce((a, g) => a + g.saved, 0);
   const saved = savingsForMonth(state, ym);
-  // Always "now", not the month being browsed: goal.saved is a running total, so
-  // pairing it with an old month's leftover would be a meaningless mixture.
-  const leftNow = leftToSpendIn(state, monthKey(Date.now()));
+  // Every month's leftover, not just this month's: goal.saved is a running total
+  // and pairing it with a single month would leave earlier unswept months out of
+  // the picture entirely.
+  const leftNow = totalLeftToSpend(state);
   const computed = totalSaved + leftNow;
   const [contribId, setContribId] = useState<string | null>(null);
-  const { spentByCat, uncatSpent } = useMemo(() => {
+  const { spentByCat, uncatSpent, earnedByCat } = useMemo(() => {
     const map = new Map<string, number>();
+    const earned = new Map<string, number>();
     let uncat = 0;
     for (const t of state.transactions) {
-      if (t.type !== 'expense' || monthKey(t.date) !== ym) continue;
+      if (monthKey(t.date) !== ym) continue;
+      if (t.type === 'income') {
+        if (t.categoryId) earned.set(t.categoryId, (earned.get(t.categoryId) ?? 0) + t.amount);
+        continue;
+      }
+      if (t.type !== 'expense') continue;
       if (t.categoryId) map.set(t.categoryId, (map.get(t.categoryId) ?? 0) + t.amount);
       else uncat += t.amount;
     }
-    return { spentByCat: map, uncatSpent: uncat };
+    return { spentByCat: map, uncatSpent: uncat, earnedByCat: earned };
   }, [state.transactions, ym]);
   // shortcuts from Home can jump straight to a section (Goals / Recurring)
   const scrollRef = useRef<ScrollView>(null);
@@ -106,29 +122,42 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
       <View onLayout={(e) => { yRef.current.goals = e.nativeEvent.layout.y; }}>
         <SectionHeader title="Savings & Goals" action={hasGoals ? '+ Add' : undefined} onAction={() => openGoal()} />
       </View>
-      {hasGoals ? <SavingsTotalCard goals={state.goals} total={totalSaved} thisMonth={saved} /> : null}
+      {hasGoals ? <SavingsTotalCard goals={state.goals} total={totalSaved} thisMonth={saved} keepTotal={keepTotal} committedTotal={committedTotal} /> : null}
       {hasGoals ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 2, paddingHorizontal: 2 }}>
-          {state.goals.map((g) => {
-            const thisMo = savedInMonth(state, g.id, ym);
-            const mp = g.monthlyTarget > 0 ? (thisMo / g.monthlyTarget) * 100 : g.target > 0 ? (g.saved / g.target) * 100 : 0;
-            return (
-              <PressableScale key={g.id} onPress={() => setContribId(g.id)} style={[styles.goalCard, shadow.sm]}>
-                <View style={[styles.goalIc, { backgroundColor: tint(g.color, '22') }]}>
-                  <MaterialCommunityIcons name={g.icon as any} size={20} color={g.color} />
-                </View>
-                <Text style={styles.goalName} numberOfLines={1}>{g.name}</Text>
-                <Text style={styles.goalSub}>RM{money(g.saved)} <Text style={{ color: C.faint }}>saved</Text></Text>
-                <View style={{ marginTop: 10 }}>
-                  <Bar pct={mp} color={g.color} />
-                </View>
-                <Text style={[styles.goalPct, { color: g.color }]} numberOfLines={1}>
-                  {g.monthlyTarget > 0 ? `RM${money(thisMo)} / ${money(g.monthlyTarget)}` : `+RM${money(thisMo)}`}
-                </Text>
-              </PressableScale>
-            );
-          })}
-        </ScrollView>
+        <>
+          {/* Kept apart on purpose: sinking funds are money already promised to a
+              bill, so lumping them in with savings overstates what's actually free. */}
+          {([['savings', 'YOURS TO KEEP', keepGoals], ['sinking', 'COMMITTED TO BILLS', sinkGoals]] as const).map(([k, label, list]) =>
+            list.length === 0 ? null : (
+              <View key={k}>
+                <Text style={[styles.savTotLabel, { marginTop: 14, marginBottom: 8, marginLeft: 4 }]}>{label}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 2, paddingHorizontal: 2 }}>
+                  {list.map((g) => {
+                    const thisMo = savedInMonth(state, g.id, ym);
+                    const mp = g.monthlyTarget > 0 ? (thisMo / g.monthlyTarget) * 100 : g.target > 0 ? (g.saved / g.target) * 100 : 0;
+                    return (
+                      <PressableScale key={g.id} onPress={() => setContribId(g.id)} style={[styles.goalCard, shadow.sm]}>
+                        <View style={[styles.goalIc, { backgroundColor: tint(g.color, '22') }]}>
+                          <MaterialCommunityIcons name={g.icon as any} size={20} color={g.color} />
+                        </View>
+                        <Text style={styles.goalName} numberOfLines={1}>{g.name}</Text>
+                        <Text style={[styles.goalSub, g.saved < 0 && { color: C.danger }]}>
+                          {g.saved < 0 ? '−' : ''}RM{money(Math.abs(g.saved))} <Text style={{ color: C.faint }}>saved</Text>
+                        </Text>
+                        <View style={{ marginTop: 10 }}>
+                          <Bar pct={mp} color={g.color} />
+                        </View>
+                        <Text style={[styles.goalPct, { color: g.color }]} numberOfLines={1}>
+                          {g.monthlyTarget > 0 ? `RM${money(thisMo)} / ${money(g.monthlyTarget)}` : `+RM${money(thisMo)}`}
+                        </Text>
+                      </PressableScale>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ),
+          )}
+        </>
       ) : (
         <Card style={{ paddingVertical: 8 }}>
           <EmptyState icon="trophy-outline" title="No goals yet" sub="Save toward an Emergency Fund, Road Tax, or a trip." cta="Create a goal" onPress={() => openGoal()} />
@@ -137,7 +166,7 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
 
       <SectionHeader title="Categories" action={hasCats ? '+ Add' : undefined} onAction={() => openCategory()} />
       {hasCats ? (
-        state.categories.map((c) => {
+        expenseCats.map((c) => {
           const sp = spentByCat.get(c.id) ?? 0;
           const noBudget = c.budget === 0;
           const over = sp > c.budget && c.budget > 0;
@@ -176,8 +205,10 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
         </Card>
       )}
 
+      {/* marginTop, because catCard carries none of its own — without it this
+          card sat flush against whatever came before it. */}
       {uncatSpent > 0 ? (
-        <View style={[styles.catCard, shadow.sm]}>
+        <View style={[styles.catCard, shadow.sm, { marginTop: 12 }]}>
           <View style={[styles.catIc, { backgroundColor: tint(C.muted, '22') }]}>
             <MaterialCommunityIcons name="shape-outline" size={22} color={C.muted} />
           </View>
@@ -193,6 +224,31 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
 
       <View style={{ marginTop: 18 }}>
         <GButton label="Add category" icon="add" onPress={() => openCategory()} />
+      </View>
+
+      {/* Income categories are a separate list: they carry no budget, so they'd
+          only read as "no budget set" among the cards above. Shown as plain rows
+          with what each brought in this month. */}
+      <Text style={[styles.savTotLabel, { marginTop: 22, marginBottom: 8, marginLeft: 4 }]}>INCOME CATEGORIES</Text>
+      {incomeCats.length > 0 ? (
+        incomeCats.map((c) => (
+          <PressableScale key={c.id} onPress={() => openCategory(c.id)} style={[styles.row, shadow.sm]}>
+            <View style={styles.rowL}>
+              <View style={[styles.rowIc, { backgroundColor: tint(c.color, '22') }]}>
+                <MaterialCommunityIcons name={c.icon as any} size={18} color={c.color} />
+              </View>
+              <Text style={styles.rowName}>{c.name}</Text>
+            </View>
+            <Text style={[styles.pillT, { color: C.positive }]}>+RM{money(earnedByCat.get(c.id) ?? 0)}</Text>
+          </PressableScale>
+        ))
+      ) : (
+        <Card style={{ paddingVertical: 8 }}>
+          <EmptyState icon="cash-outline" title="No income categories" sub="Label where money comes from — Salary, Bonus, a refund." />
+        </Card>
+      )}
+      <View style={{ marginTop: 18 }}>
+        <GButton label="Add income category" icon="add" onPress={() => openCategory(undefined, 'income')} />
       </View>
 
       <View onLayout={(e) => { yRef.current.recurring = e.nativeEvent.layout.y; }}>
@@ -226,7 +282,15 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
         <GButton label="Add recurring" icon="add" onPress={() => openRecurring()} />
       </View>
     </ScrollView>
-    <ContributeSheet goalId={contribId} month={month} onClose={() => setContribId(null)} openEdit={(id) => { setContribId(null); openGoal(id); }} />
+    {/* openTxn closes this sheet first: two sheets stacked on top of each other
+        leaves the one underneath unreachable behind the new backdrop. */}
+    <ContributeSheet
+      goalId={contribId}
+      month={month}
+      onClose={() => setContribId(null)}
+      openEdit={(id) => { setContribId(null); openGoal(id); }}
+      openTxn={(id) => { setContribId(null); openTxn(id); }}
+    />
     </>
   );
 }

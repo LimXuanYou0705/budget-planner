@@ -6,9 +6,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { fmtDate, tick } from '../lib/format';
-import { byType } from '../lib/txnType';
+import { byType, typeColor } from '../lib/txnType';
 import type { IconName } from '../lib/format';
-import type { Category, Txn, AssetAccount } from '../../store';
+import type { Category, Txn, AssetAccount, Goal } from '../../store';
 
 const FONT_BY_WEIGHT: Record<string, string> = {
   '400': 'IBMPlexSans_400Regular',
@@ -30,8 +30,12 @@ function PressableScale({ children, onPress, style }: any) {
   // and flex (e.g. the number-pad keys at 31.5%) resolve against the real layout box.
   return (
     <AnimatedPressable
-      onPress={onPress}
-      onPressIn={() => { tick(); Animated.spring(s, { toValue: 0.96, useNativeDriver: true, speed: 60, bounciness: 0 }).start(); }}
+      // Haptic on press, not press-in. onPressIn fires the moment a finger lands,
+      // before the gesture responder can tell a tap from the start of a scroll —
+      // which made every swipe over a card buzz. onPress only fires once the
+      // touch is released without becoming a scroll.
+      onPress={() => { tick(); onPress?.(); }}
+      onPressIn={() => { Animated.spring(s, { toValue: 0.96, useNativeDriver: true, speed: 60, bounciness: 0 }).start(); }}
       onPressOut={() => Animated.spring(s, { toValue: 1, useNativeDriver: true, speed: 50, bounciness: 7 }).start()}
       style={[style, { transform: [{ scale: s }] }]}
     >
@@ -129,8 +133,12 @@ function SectionHeader({ title, action, onAction }: { title: string; action?: st
   );
 }
 
-const TxnRow = memo(function TxnRow({ t, categories, showDate = true, accounts }: { t: Txn; categories: Category[]; showDate?: boolean; accounts?: AssetAccount[] }) {
+const TxnRow = memo(function TxnRow({ t, categories, showDate = true, accounts, goalOf }: { t: Txn; categories: Category[]; showDate?: boolean; accounts?: AssetAccount[]; goalOf?: Map<string, Goal> }) {
   const cat = categories.find((c) => c.id === t.categoryId);
+  // The goal this row is half of, when it is one — a 'save' that set money aside
+  // or an expense paid out of a fund. Passed in as a prebuilt lookup so a long
+  // list doesn't search the savings for every row.
+  const goal = goalOf?.get(t.id);
   // "where the money moved" — only rendered when the caller passes accounts
   const nameOf = (id: string | null) => (id ? accounts?.find((a) => a.id === id)?.name : undefined);
   const acct = accounts
@@ -140,14 +148,20 @@ const TxnRow = memo(function TxnRow({ t, categories, showDate = true, accounts }
         transfer: () => (nameOf(t.accountId) || nameOf(t.toAccountId)
           ? `${nameOf(t.accountId) ?? '?'} → ${nameOf(t.toAccountId) ?? '?'}`
           : undefined),
+        // "in", not "from": the money is set aside but still sitting there
+        save: () => (nameOf(t.accountId) ? `held in ${nameOf(t.accountId)}` : undefined),
       })
     : undefined;
-  // A transfer is its own thing: neutral colour and no sign, because the money
-  // never left your hands — showing it red would read as spending.
+  // The icon takes the category's own colour where there is one; the AMOUNT
+  // always takes the type's colour from typeColor, so red/green/grey/blue mean
+  // the same thing here as they do in the type picker. A transfer carries no
+  // sign — the money never left your hands. A save does, because it comes out of
+  // what's left to spend, but it is blue rather than red: nothing was lost.
   const look = byType(t, {
     income: () => ({ color: C.positive, icon: 'cash-plus', title: 'Income', sign: '+' }),
     expense: () => ({ color: cat?.color ?? C.muted, icon: cat?.icon ?? 'shape-outline', title: cat?.name ?? 'Uncategorized', sign: '−' }),
     transfer: () => ({ color: C.inkSoft, icon: 'swap-horizontal', title: 'Transfer', sign: '' }),
+    save: () => ({ color: C.primary, icon: 'piggy-bank-outline', title: 'Saved', sign: '−' }),
   });
   // under a day header the date is redundant — show just the note then
   const sub = showDate ? (t.note ? `${t.note} · ${fmtDate(t.date)}` : fmtDate(t.date)) : t.note;
@@ -159,14 +173,35 @@ const TxnRow = memo(function TxnRow({ t, categories, showDate = true, accounts }
       <View style={styles.flex}>
         <Text style={styles.txnName}>{look.title}</Text>
         {sub ? <Text style={styles.txnDate} numberOfLines={1}>{sub}</Text> : null}
-        {acct ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 }}>
-            <Ionicons name="wallet-outline" size={11} color={C.faint} />
-            <Text style={[styles.txnDate, { marginTop: 0, color: C.faint }]} numberOfLines={1}>{acct}</Text>
+        {/* columnGap only. A plain `gap` sets the ROW gap too, so once the goal
+            and the account wrapped onto separate lines they sat 10px apart —
+            far looser than the lines above them. */}
+        {goal || acct ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', columnGap: 10, rowGap: 0, marginTop: 2, flexWrap: 'wrap' }}>
+            {/* which goal the money went into, or came back out of */}
+            {goal ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <MaterialCommunityIcons name={goal.icon as any} size={11} color={goal.color} />
+                <Text style={[styles.txnDate, { marginTop: 0, color: goal.color }]} numberOfLines={1}>
+                  {t.type === 'save' ? 'into' : 'from'} {goal.name}
+                </Text>
+              </View>
+            ) : null}
+            {acct ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="wallet-outline" size={11} color={C.faint} />
+                <Text style={[styles.txnDate, { marginTop: 0, color: C.faint }]} numberOfLines={1}>{acct}</Text>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
-      <Text style={[styles.txnAmt, { color: t.type === 'expense' ? C.danger : look.color, fontVariant: ['tabular-nums'] }]}>{look.sign}RM{money(t.amount)}</Text>
+      {/* An expense paid out of a fund is orange, not red — the same colour it
+          carries inside the goal. The store has no separate type for it, so the
+          goal link is what tells the two apart. */}
+      <Text style={[styles.txnAmt, { color: typeColor(goal && t.type === 'expense' ? 'payout' : t.type), fontVariant: ['tabular-nums'] }]}>
+        {look.sign}RM{money(t.amount)}
+      </Text>
     </View>
   );
 });

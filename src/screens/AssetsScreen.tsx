@@ -69,7 +69,7 @@ function ReconcileCard({ record }: { record: AssetRecord }) {
         <>
           <View style={{ marginTop: 16, paddingTop: 14, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.18)' }}>
             <Line label="Tracked in goals" amount={saved} />
-            <Line label={`Left to spend · ${monthLabel(record.date)}`} amount={left} />
+            <Line label="Left to spend · all months" amount={left} />
             <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.18)', marginTop: 2, marginBottom: 10 }} />
             <Line label="Expected" amount={expected} strong />
             <Line label={tallies ? 'Difference' : diff >= 0 ? 'Unaccounted for' : 'Missing'} amount={diff} strong />
@@ -91,11 +91,11 @@ function ReconcileCard({ record }: { record: AssetRecord }) {
 // everything below it is a decomposition of that number, closed off by a
 // residual so the parts always sum to the whole. Untagged transactions are
 // counted in the headline and land in the residual — never dropped.
-function ComputedView({ openAssetRecord, openTransactions }: { openAssetRecord: (id?: string) => void; openTransactions: () => void }) {
+function ComputedView({ openAssetRecord, openTransactions }: { openAssetRecord: (id?: string) => void; openTransactions: (accountId?: string) => void }) {
   const { state } = useStore();
   const [catFilter, setCatFilter] = useState<string | null>(null);
 
-  const headline = computedAssets(state, monthKey(Date.now()));
+  const headline = computedAssets(state);
   const rows = state.assetAccounts.map((a) => ({ account: a, computed: computedBalance(state, a.id) }));
   const known = rows.reduce((sum, r) => sum + r.computed.amount, 0);
   const residual = headline - known;
@@ -154,22 +154,23 @@ function ComputedView({ openAssetRecord, openTransactions }: { openAssetRecord: 
             </View>
             <View style={{ marginTop: 12, gap: 8 }}>
               {accs.map(({ account, computed }) => (
-                <Pressable
+                <PressableScale
                   key={account.id}
-                  onPress={() => (computed.since ? undefined : openAssetRecord())}
+                  onPress={() => openTransactions(account.id)}
                   style={[styles.histRow, account.archived && { opacity: 0.55 }]}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.histMonth} numberOfLines={1}>{account.name}</Text>
                     <Text style={styles.histSub}>
-                      {computed.since ? `as of ${dateLabel(computed.since)}` : 'tagged activity only · tap to set a starting balance'}
+                      {computed.since ? `as of ${dateLabel(computed.since)}` : 'tagged activity only'}
                       {account.archived ? ' · archived' : ''}
                     </Text>
                   </View>
                   <Text style={[styles.histAmt, computed.amount < 0 && { color: C.danger }]}>
                     {computed.amount < 0 ? '−' : ''}RM{money(Math.abs(computed.amount))}
                   </Text>
-                </Pressable>
+                  <Ionicons name="chevron-forward" size={15} color={C.faint} />
+                </PressableScale>
               ))}
             </View>
           </Card>
@@ -194,7 +195,7 @@ function ComputedView({ openAssetRecord, openTransactions }: { openAssetRecord: 
           </Text>
         </View>
         {untagged > 0 ? (
-          <Pressable onPress={openTransactions} style={{ alignSelf: 'flex-start', marginTop: 12 }}>
+          <Pressable onPress={() => openTransactions('none')} style={{ alignSelf: 'flex-start', marginTop: 12 }}>
             <Text style={{ color: C.primary, fontWeight: '700', fontSize: 13.5 }}>Assign {untagged} transaction{untagged === 1 ? '' : 's'} →</Text>
           </Pressable>
         ) : null}

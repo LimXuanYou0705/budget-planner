@@ -95,6 +95,13 @@ const makeStyles = () => StyleSheet.create({
   segActiveT: { color: '#fff', fontWeight: '800', fontSize: 14 },
   segIdle: { paddingVertical: 12, alignItems: 'center' },
   segIdleT: { color: C.muted, fontWeight: '800', fontSize: 14 },
+  // Icon-over-caption variant of segActive/segIdle, for rows of four or five.
+  // backgroundColor is set here even though it's transparent: on Android a view
+  // that starts with no background gets a plain drawable, and the rounded one it
+  // switches to when a colour is added later doesn't pick up borderRadius — so
+  // the tile you selected second rendered square.
+  typeTile: { borderRadius: 12, paddingVertical: 8, alignItems: 'center', gap: 3, backgroundColor: 'transparent', overflow: 'hidden' },
+  typeTileT: { fontWeight: '800', fontSize: 10.5 },
 
   amountWrap: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'center', marginTop: 4, marginBottom: 2 },
   amountCur: { fontSize: 20, fontWeight: '700', color: C.muted, marginTop: 8, marginRight: 4 },
@@ -104,6 +111,11 @@ const makeStyles = () => StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.card, paddingVertical: 9, paddingHorizontal: 14, borderRadius: 14 },
   chipAdd: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1.5, borderColor: C.primarySoft, backgroundColor: C.primarySoft, paddingVertical: 9, paddingHorizontal: 14, borderRadius: 14 },
   chipT: { fontSize: 13, fontWeight: '700', color: C.ink },
+  // A pill that opens its list in a sheet (account, goal). Deliberately the same
+  // vertical metrics as `chip`: the two sit side by side in the Add screen's
+  // picker row, and any difference in height moved the whole form up or down
+  // when you switched transaction type.
+  pickerPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.card, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 14 },
 
   noteRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.card, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 4, marginTop: 14, marginBottom: 6, ...shadow.sm },
   noteInput: { flex: 1, fontSize: 14.5, color: C.ink, paddingVertical: 12, fontWeight: '600' },
@@ -151,7 +163,9 @@ const makeStyles = () => StyleSheet.create({
   txnIc: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   recordCard: { backgroundColor: C.card, borderRadius: radii.lg, paddingHorizontal: 14, paddingVertical: 4, marginBottom: 10 },
   txnName: { fontSize: 14, fontWeight: '700', color: C.ink },
-  txnDate: { fontSize: 12, color: C.muted, fontWeight: '500', marginTop: 2 },
+  // explicit lineHeight so every sub-line under a record — the note, the goal,
+  // the account — occupies the same height and stacks evenly when it wraps
+  txnDate: { fontSize: 12, lineHeight: 16, color: C.muted, fontWeight: '500', marginTop: 2 },
   txnAmt: { fontSize: 14.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
 
   setRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 4 },
@@ -186,7 +200,9 @@ const makeStyles = () => StyleSheet.create({
   bigInputField: { fontSize: 44, fontWeight: '800', color: C.ink, minWidth: 120, textAlign: 'center', padding: 0, letterSpacing: -1 },
 
   fieldLabel: { fontSize: 12.5, fontWeight: '700', color: C.muted, marginTop: 18, marginBottom: 8 },
-  field: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.bg, borderRadius: 14, paddingHorizontal: 15, paddingVertical: 14, fontSize: 15, fontWeight: '600', color: C.ink },
+  // bordered as well as filled: on a card the fill alone reads as an input, but
+  // on a page whose background is the same colour it would vanish
+  field: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.bg, borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 15, paddingVertical: 14, fontSize: 15, fontWeight: '600', color: C.ink },
   fieldInline: { flex: 1, fontSize: 15, fontWeight: '700', color: C.ink, padding: 0 },
 
   iconPick: { width: 50, height: 50, borderRadius: 15, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },

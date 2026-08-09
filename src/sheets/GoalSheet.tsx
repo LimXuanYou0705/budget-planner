@@ -71,8 +71,24 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
         ))}
       </View>
 
+      {/* The two behave identically in the maths — what differs is what the
+          balance MEANS, so spell it out rather than leaving it to the label. */}
+      <View style={{ backgroundColor: C.bg, borderRadius: 14, borderWidth: 1, borderColor: C.line, padding: 14, marginTop: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <Ionicons name={kind === 'savings' ? 'trending-up' : 'calendar-outline'} size={15} color={kind === 'savings' ? C.positive : C.primary} />
+          <Text style={{ fontWeight: '800', fontSize: 13, color: C.ink }}>
+            {kind === 'savings' ? 'Money you intend to keep' : 'Money already promised to a bill'}
+          </Text>
+        </View>
+        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18 }}>
+          {kind === 'savings'
+            ? 'Builds up over time and stays yours — an emergency fund, a house deposit, general savings. The balance is wealth.'
+            : 'Set aside monthly for a known future cost — road tax, insurance, Raya, servicing. You spend it when the bill lands, then start again. The balance is committed, not spare.'}
+        </Text>
+      </View>
+
       <Text style={styles.fieldLabel}>Name</Text>
-      <TextInput value={name} onChangeText={setName} placeholder="e.g. Emergency Fund" placeholderTextColor={C.faint} style={styles.field} maxLength={48} />
+      <TextInput value={name} onChangeText={setName} placeholder={kind === 'savings' ? 'e.g. Emergency Fund' : 'e.g. Road tax'} placeholderTextColor={C.faint} style={styles.field} maxLength={48} />
       {name.trim().length > 40 ? <Text style={styles.errText}>Keep the name under 40 characters.</Text> : null}
 
       <Text style={styles.fieldLabel}>Target · optional</Text>

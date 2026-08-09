@@ -7,13 +7,15 @@ import { colors as C, gradient as G, shadow, money } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey, greetNow, tick, SHORT } from '../lib/format';
 import type { IconName } from '../lib/format';
-import { useStore, incomeAt, savingsForMonth } from '../../store';
+import { useStore, standingIncomeFor, savingsForMonth, savingsFlowIn, goalByTxn } from '../../store';
 import type { Txn } from '../../store';
 import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, useCountUp, Text } from '../components/primitives';
 import { MonthBar } from '../components/inputs';
+import { TypeFilter, AccountFilter, matchesType, matchesAccount } from '../components/TxnFilters';
+import type { TxnFilter, AcctFilter } from '../components/TxnFilters';
 import FlipCard from '../../FlipCard';
 
-function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn, month, setMonth, openAssets, openTransactions }: any) {
+function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn, month, setMonth, openAdd, openAssets, openTransactions }: any) {
   const { state } = useStore();
   const ym = month;
   // One pass over the selected month's transactions → running totals + per-category spend.
@@ -27,19 +29,43 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
       if (t.type === 'expense') spent += t.amount;
       else if (t.type === 'income') inc += t.amount;
     }
-    return { mTxns, spent, saved: savingsForMonth(state, ym), moneyIn: incomeAt(state, ym).income + inc };
-  }, [state.transactions, state.incomeHistory, state.savings, ym]);
+    // once the month's salary is a record of its own it is inside `inc` already,
+    // so the standing figure adds nothing more
+    return { mTxns, spent, saved: savingsForMonth(state, ym), moneyIn: standingIncomeFor(state, ym) + inc };
+  }, [state.transactions, state.incomeHistory, state.savings, state.salaryPosted, ym]);
+  // txnId -> the goal it belongs to, so a 'save' or a fund payment can say
+  // which one on its row. Built once for the list, not per row.
+  const goalOf = useMemo(() => goalByTxn(state), [state.savings, state.goals]);
   const left = moneyIn - spent - saved;
   const animLeft = useCountUp(left);
   const pct = moneyIn > 0 ? ((spent + saved) / moneyIn) * 100 : 0;
   const greet = greetNow();
-  const monthOut = mTxns.reduce((a, t) => (t.type === 'expense' ? a + t.amount : a), 0);
-  const monthIn = mTxns.reduce((a, t) => (t.type === 'income' ? a + t.amount : a), 0);
+  // money put into goals this month, and money taken back out to pay a bill
+  const { contributed, paidOut } = savingsFlowIn(state, ym);
+  // Income always sits last. With four figures they go two-by-two rather than
+  // squeezing into one row; with three they share the row as before.
+  const cells = 2 + (contributed > 0 ? 1 : 0) + (paidOut > 0 ? 1 : 0);
+  const legendCell = (i: number): any =>
+    cells >= 4
+      ? { width: '50%', alignItems: i % 2 === 1 ? 'flex-end' : 'flex-start' }
+      : [styles.heroStat, i === 3 ? { alignItems: 'flex-end' } : i === 0 ? null : { alignItems: 'center' }];
+  // Filters for the records section only. The hero deliberately ignores them:
+  // "left to spend" is a fact about the month, not about what you're looking at,
+  // and narrowing it to one account would make it quietly wrong.
+  const [filter, setFilter] = useState<TxnFilter>('all');
+  const [acctFilter, setAcctFilter] = useState<AcctFilter>(null);
+  // Each chip row counts against the month with the OTHER row applied, so its
+  // number says what tapping it would actually show.
+  const typePool = useMemo(() => mTxns.filter((t) => matchesAccount(t, acctFilter)), [mTxns, acctFilter]);
+  const acctPool = useMemo(() => mTxns.filter((t) => matchesType(t, filter)), [mTxns, filter]);
+  const listed = useMemo(() => typePool.filter((t) => matchesType(t, filter)), [typePool, filter]);
+  const monthOut = listed.reduce((a, t) => (t.type === 'expense' ? a + t.amount : a), 0);
+  const monthIn = listed.reduce((a, t) => (t.type === 'income' ? a + t.amount : a), 0);
 
   // the month's records grouped by day, newest day first, with each day's own
   // in/out totals so a collapsed day still tells you something
   const days = useMemo(() => {
-    const sorted = [...mTxns].sort((a, b) => b.date - a.date);
+    const sorted = [...listed].sort((a, b) => b.date - a.date);
     const groups: { key: string; ts: number; items: Txn[]; income: number; expense: number }[] = [];
     const idx: Record<string, number> = {};
     for (const t of sorted) {
@@ -53,7 +79,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
       else if (t.type === 'expense') g.expense += t.amount;
     }
     return groups;
-  }, [mTxns]);
+  }, [listed]);
 
   // collapsed days, keyed by day. Empty = everything expanded.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -75,7 +101,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
   };
 
   const actions: { icon: IconName; label: string; on: () => void }[] = [
-    { icon: 'add', label: 'Add', on: () => go('add') },
+    { icon: 'add', label: 'Add', on: openAdd },
     { icon: 'cash-outline', label: 'Income', on: openIncome },
     { icon: 'albums-outline', label: 'Budgets', on: () => goBudget() },
     { icon: 'trophy-outline', label: 'Goals', on: () => goBudget('goals') },
@@ -121,18 +147,31 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
               <View style={styles.heroTrack}>
                 <View style={[styles.heroFill, { width: (`${Math.max(2, Math.min(100, pct))}%` as any) }]} />
               </View>
-              <View style={styles.heroLegend}>
-                <View style={styles.heroStat}>
+              {/* Spending paid out of a fund appears under "Spent", but it was
+                  set aside in an earlier month — so it's shown coming back as
+                  "From funds", and the four figures reconcile on screen. */}
+              {/* Wrapping is only switched on for the 2×2 layout. With three
+                  figures the cells are flex:1 with no fixed basis, so allowing
+                  wrap makes each claim its own line the moment the amounts get
+                  wide — a tall, half-empty block instead of one tidy row. */}
+              <View style={[styles.heroLegend, cells >= 4 ? { flexWrap: 'wrap', rowGap: 12 } : null]}>
+                <View style={legendCell(0)}>
                   <Text style={styles.heroStatL}>Spent</Text>
-                  <Text style={styles.heroStatV}>RM{money(spent)}</Text>
+                  <Text style={styles.heroStatV}>−RM{money(spent)}</Text>
                 </View>
-                {saved > 0 ? (
-                  <View style={[styles.heroStat, { alignItems: 'center' }]}>
+                {contributed > 0 ? (
+                  <View style={legendCell(1)}>
                     <Text style={styles.heroStatL}>Saved</Text>
-                    <Text style={styles.heroStatV}>RM{money(saved)}</Text>
+                    <Text style={styles.heroStatV}>−RM{money(contributed)}</Text>
                   </View>
                 ) : null}
-                <View style={[styles.heroStat, { alignItems: 'flex-end' }]}>
+                {paidOut > 0 ? (
+                  <View style={legendCell(2)}>
+                    <Text style={styles.heroStatL}>From funds</Text>
+                    <Text style={styles.heroStatV}>+RM{money(paidOut)}</Text>
+                  </View>
+                ) : null}
+                <View style={legendCell(3)}>
                   <Text style={styles.heroStatL}>Income</Text>
                   <Text style={styles.heroStatV}>RM{money(moneyIn)}</Text>
                 </View>
@@ -154,11 +193,16 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
                   <Text style={styles.heroCur}>RM </Text>
                   {money(totalSaved)}
                 </Text>
-                <Text style={styles.heroWelcome}>
-                  {sav > 0 || sink > 0
-                    ? `RM${money(sav)} savings${sink > 0 ? `  ·  RM${money(sink)} sinking funds` : ''}`
-                    : 'Add a goal and start saving — your total shows here.'}
-                </Text>
+                {/* Two separate figures in a wrapping row, not one string: side
+                    by side they collide once the amounts get long. */}
+                {sav > 0 || sink > 0 ? (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 0 }}>
+                    <Text style={styles.heroWelcome}>RM{money(sav)} savings</Text>
+                    {sink > 0 ? <Text style={styles.heroWelcome}>RM{money(sink)} sinking funds</Text> : null}
+                  </View>
+                ) : (
+                  <Text style={styles.heroWelcome}>Add a goal and start saving — your total shows here.</Text>
+                )}
                 <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '700', marginTop: 12 }}>Tap to flip back ↻</Text>
               </LinearGradient>
             );
@@ -187,13 +231,17 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
       </ScrollView>
 
       <SectionHeader title="This month's records" action="All →" onAction={openTransactions} />
-      {mTxns.length > 0 ? (
+      {/* Narrow the list the same way the full list does. pad={0} because the
+          page's own ScrollView already supplies the horizontal padding. */}
+      {mTxns.length > 0 ? <TypeFilter value={filter} onChange={setFilter} pool={typePool} pad={0} /> : null}
+      {mTxns.length > 0 ? <AccountFilter value={acctFilter} onChange={setAcctFilter} pool={acctPool} pad={0} /> : null}
+      {listed.length > 0 ? (
         <>
           <View style={styles.daySummary}>
             {monthIn > 0 ? <Text style={[styles.daySummaryAmt, { color: C.positive }]}>+RM{money(monthIn)}</Text> : null}
             {monthOut > 0 ? <Text style={[styles.daySummaryAmt, { color: C.danger }]}>−RM{money(monthOut)}</Text> : null}
             <View style={styles.flex} />
-            <Text style={styles.daySummaryCount}>{mTxns.length} record{mTxns.length === 1 ? '' : 's'}</Text>
+            <Text style={styles.daySummaryCount}>{listed.length} record{listed.length === 1 ? '' : 's'}</Text>
             <Pressable onPress={toggleAll} hitSlop={10} style={{ marginLeft: 10 }}>
               <MaterialCommunityIcons
                 name={allCollapsed ? 'arrow-expand-vertical' : 'arrow-collapse-vertical'}
@@ -224,7 +272,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
                       <View key={t.id}>
                         {i > 0 ? <View style={styles.txnSep} /> : null}
                         <Pressable onPress={() => { tick(); openTxn(t.id); }}>
-                          <TxnRow t={t} categories={state.categories} accounts={state.assetAccounts} showDate={false} />
+                          <TxnRow t={t} categories={state.categories} accounts={state.assetAccounts} goalOf={goalOf} showDate={false} />
                         </Pressable>
                       </View>
                     ))}
@@ -240,7 +288,13 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
         </>
       ) : (
         <Card style={{ paddingVertical: 8 }}>
-          <EmptyState icon="receipt-outline" title="Nothing logged this month" sub="Use the month arrows above to look back, or tap ＋ to add a transaction." />
+          {/* Say which of the two it is — otherwise a filter you forgot about
+              reads as a month with nothing in it. */}
+          {mTxns.length > 0 ? (
+            <EmptyState icon="funnel-outline" title="Nothing matches" sub="No records of this kind this month. Tap All above to see everything again." />
+          ) : (
+            <EmptyState icon="receipt-outline" title="Nothing logged this month" sub="Use the month arrows above to look back, or tap ＋ to add a transaction." />
+          )}
         </Card>
       )}
     </ScrollView>

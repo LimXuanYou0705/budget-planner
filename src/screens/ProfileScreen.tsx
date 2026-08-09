@@ -1,6 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { View, ScrollView, Pressable, Switch, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { File, Paths } from 'expo-file-system';
 import { StorageAccessFramework, writeAsStringAsync } from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -8,10 +9,12 @@ import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { colors as C, money, tint } from '../../theme';
 import { styles, ThemeCtx } from '../theme/styles';
-import { useStore } from '../../store';
+import { useStore, archivedCategories, archivedAccounts } from '../../store';
 import { useDialog } from '../components/Dialog';
 import { PressableScale, Card, Text } from '../components/primitives';
+import { AccountChips } from '../components/AccountPicker';
 import { IncomeHistorySheet } from '../sheets/IncomeHistorySheet';
+import { ArchiveSheet } from '../sheets/ArchiveSheet';
 import { WhatsNewSheet } from '../sheets/WhatsNewSheet';
 import { APP_VERSION } from '../lib/release';
 
@@ -20,6 +23,8 @@ function ProfileScreen({ openIncome, go, openAssets }: any) {
   const dialog = useDialog();
   const [histOpen, setHistOpen] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const archivedCount = archivedCategories(state).length + archivedAccounts(state).length;
   const { mode, setMode } = useContext(ThemeCtx);
   const confirmReset = () =>
     dialog('Reset all data?', 'This permanently clears your income, categories and transactions.', [
@@ -174,11 +179,26 @@ function ProfileScreen({ openIncome, go, openAssets }: any) {
         <View style={styles.setDivider} />
         <Row icon="briefcase-outline" label="Assets" value={state.assetRecords.length ? `${state.assetRecords.length} record${state.assetRecords.length === 1 ? '' : 's'}` : 'None yet'} onPress={openAssets} />
         <View style={styles.setDivider} />
+        <Row icon="archive-outline" label="Archived" value={archivedCount > 0 ? String(archivedCount) : 'None'} onPress={() => setArchiveOpen(true)} />
+        <View style={styles.setDivider} />
         <Row icon="globe-outline" label="Currency" value="Ringgit (RM)" />
         <View style={styles.setDivider} />
         <Row icon="sparkles-outline" label="What's new" onPress={() => setWhatsNewOpen(true)} />
         <View style={styles.setDivider} />
         <Row icon="information-circle-outline" label="Budget Planner" value={`v${APP_VERSION}`} />
+      </Card>
+
+      {/* Income is posted as a real record on the 1st, so it can be seen, edited
+          and reconciled like anything else. All this setting decides is which
+          account it lands in. */}
+      <Card style={{ paddingVertical: 14, marginTop: 16 }}>
+        <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 6, marginLeft: 2, letterSpacing: 0.5 }}>WHERE YOUR INCOME LANDS</Text>
+        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18, marginLeft: 2 }}>
+          On the 1st of each month your income is added as a record. Pick the account it goes into and your balances will tally.
+        </Text>
+        <View style={{ marginTop: 10 }}>
+          <AccountChips value={state.salaryAccountId} onChange={(id) => dispatch({ type: 'setSalaryAccount', accountId: id })} />
+        </View>
       </Card>
 
       <Card style={{ paddingVertical: 14, marginTop: 16 }}>
@@ -213,6 +233,41 @@ function ProfileScreen({ openIncome, go, openAssets }: any) {
             thumbColor="#fff"
           />
         </View>
+
+        {/* Which goal receives the sweep. "New Savings goal" leaves it unset, so
+            the next sweep creates one — the original behaviour. */}
+        {state.sweepEnabled ? (
+          <View style={{ marginTop: 4 }}>
+            <Text style={[styles.fieldLabel, { marginTop: 6 }]}>Sweep into</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 6, paddingHorizontal: 2 }}>
+              <Pressable
+                onPress={() => dispatch({ type: 'setSweepGoal', goalId: null })}
+                style={[styles.chip, !state.sweepGoalId && { borderColor: C.primary, backgroundColor: tint(C.primary, '1A') }]}
+              >
+                <Ionicons name="add-circle-outline" size={16} color={!state.sweepGoalId ? C.primary : C.inkSoft} />
+                <Text style={[styles.chipT, !state.sweepGoalId && { color: C.primary }]}>New Savings goal</Text>
+              </Pressable>
+              {state.goals.map((g) => {
+                const on = state.sweepGoalId === g.id;
+                return (
+                  <Pressable
+                    key={g.id}
+                    onPress={() => dispatch({ type: 'setSweepGoal', goalId: g.id })}
+                    style={[styles.chip, on && { borderColor: g.color, backgroundColor: tint(g.color, '1A') }]}
+                  >
+                    <MaterialCommunityIcons name={g.icon as any} size={16} color={on ? g.color : C.inkSoft} />
+                    <Text style={[styles.chipT, on && { color: g.color }]}>{g.name}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            {state.goals.length === 0 ? (
+              <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12, marginTop: 2 }}>
+                No goals yet — one called “Savings” will be created on the first sweep.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
       </Card>
       <Card style={{ paddingVertical: 6, marginTop: 16 }}>
         <Row icon="cloud-upload-outline" label="Back up data" onPress={exportData} />
@@ -225,7 +280,8 @@ function ProfileScreen({ openIncome, go, openAssets }: any) {
       <Text style={styles.footNote}>Your data lives only on this phone.</Text>
     </ScrollView>
     <IncomeHistorySheet visible={histOpen} onClose={() => setHistOpen(false)} />
-    <WhatsNewSheet visible={whatsNewOpen} onClose={() => setWhatsNewOpen(false)} />
+    <ArchiveSheet visible={archiveOpen} onClose={() => setArchiveOpen(false)} />
+    <WhatsNewSheet visible={whatsNewOpen} onClose={() => setWhatsNewOpen(false)} all />
     </>
   );
 }

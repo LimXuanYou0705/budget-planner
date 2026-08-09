@@ -87,18 +87,14 @@ function AccountPill({ value, onChange, label = 'Account' }: { value: string | n
     <>
       <Pressable
         onPress={() => setOpen(true)}
-        style={{
-          flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: 124,
-          backgroundColor: C.card, borderWidth: 1, borderColor: account ? tint(category?.color ?? C.primary, '55') : C.line,
-          borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11,
-        }}
+        style={[styles.pickerPill, { maxWidth: 124 }, account && { borderColor: tint(category?.color ?? C.primary, '55') }]}
       >
         <MaterialCommunityIcons
           name={(category?.icon ?? 'wallet-outline') as any}
-          size={15}
+          size={16}
           color={account ? category?.color ?? C.primary : C.muted}
         />
-        <Text style={{ color: account ? C.ink : C.faint, fontWeight: '700', fontSize: 13.5, flexShrink: 1 }} numberOfLines={1}>
+        <Text style={[styles.chipT, { flexShrink: 1 }, !account && { color: C.faint }]} numberOfLines={1}>
           {account?.name ?? label}
         </Text>
       </Pressable>
