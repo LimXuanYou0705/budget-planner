@@ -80,6 +80,7 @@ function GoalPill({ value, onChange, label = 'Goal', onCreate, noneLabel, noneSu
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.histMonth} numberOfLines={1}>{g.name}</Text>
+                        {g.note ? <Text style={styles.histSub} numberOfLines={1}>{g.note}</Text> : null}
                         <Text style={[styles.histSub, g.saved < 0 && { color: C.danger }]}>
                           {g.saved < 0 ? '−' : ''}RM{money(Math.abs(g.saved))} saved
                         </Text>

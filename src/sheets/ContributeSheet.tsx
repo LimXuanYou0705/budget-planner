@@ -119,6 +119,8 @@ function ContributeSheet({ goalId, month: monthProp, onClose, openEdit, openTxn 
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.sheetTitle}>{goal.name}</Text>
+              {/* no numberOfLines — this is the one place with room for all of it */}
+              {goal.note ? <Text style={[styles.sheetSub, { marginTop: 2 }]}>{goal.note}</Text> : null}
               <Text style={styles.sheetSub}>RM{money(goal.saved)} saved in total{goal.kind === 'sinking' ? ' · sinking fund' : ''}</Text>
             </View>
           </View>

@@ -77,7 +77,7 @@ function ArchiveSheet({ visible, onClose }: { visible: boolean; onClose: () => v
               color={g.color}
               name={g.name}
               // the balance is still counted; only the pickers stopped offering it
-              sub={`${g.kind === 'sinking' ? 'Sinking fund' : 'Savings'} · RM${money(g.saved)} still held`}
+              sub={g.note || `${g.kind === 'sinking' ? 'Sinking fund' : 'Savings'} · RM${money(g.saved)} still held`}
               onRestore={() => dispatch({ type: 'updateGoal', id: g.id, patch: { archived: false } })}
             />
           ))}

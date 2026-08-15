@@ -23,6 +23,7 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
   const [color, setColor] = useState<string>(PALETTE[5]);
   const [kind, setKind] = useState<'savings' | 'sinking'>('savings');
   const [excluded, setExcluded] = useState(false);
+  const [note, setNote] = useState('');
 
   useEffect(() => {
     if (sheet.open) {
@@ -34,6 +35,7 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
       setColor(editing?.color ?? PALETTE[5]);
       setKind(editing?.kind ?? 'savings');
       setExcluded(editing?.excluded ?? false);
+      setNote(editing?.note ?? '');
     }
   }, [sheet.open]);
 
@@ -43,8 +45,8 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
     if (!nameOk) return;
     const savedSen = parseNonNeg(saved);
     const monthlySen = parseNonNeg(monthly) || 0;
-    if (editing) dispatch({ type: 'updateGoal', id: editing.id, patch: { name: name.trim(), target: targetSen, monthlyTarget: monthlySen, saved: savedSen, icon, color, kind, excluded } });
-    else dispatch({ type: 'addGoal', goal: { id: newId(), name: name.trim(), target: targetSen, monthlyTarget: monthlySen, saved: savedSen, icon, color, kind, archived: false, excluded } });
+    if (editing) dispatch({ type: 'updateGoal', id: editing.id, patch: { name: name.trim(), note: note.trim(), target: targetSen, monthlyTarget: monthlySen, saved: savedSen, icon, color, kind, excluded } });
+    else dispatch({ type: 'addGoal', goal: { id: newId(), name: name.trim(), note: note.trim(), target: targetSen, monthlyTarget: monthlySen, saved: savedSen, icon, color, kind, archived: false, excluded } });
     onClose();
   };
   const used = editing ? recordsInGoal(state, editing.id) : 0;
@@ -116,6 +118,16 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
       <Text style={styles.fieldLabel}>Name</Text>
       <TextInput value={name} onChangeText={setName} placeholder={kind === 'savings' ? 'e.g. Emergency Fund' : 'e.g. Road tax'} placeholderTextColor={C.faint} style={styles.field} maxLength={48} />
       {name.trim().length > 40 ? <Text style={styles.errText}>Keep the name under 40 characters.</Text> : null}
+
+      <Text style={styles.fieldLabel}>Note · optional</Text>
+      <TextInput
+        value={note}
+        onChangeText={setNote}
+        placeholder={kind === 'savings' ? 'e.g. 3 months of expenses' : 'e.g. Renews every January'}
+        placeholderTextColor={C.faint}
+        style={styles.field}
+        maxLength={80}
+      />
 
       <Text style={styles.fieldLabel}>Target · optional</Text>
       <AmountField value={target} onChangeText={setTarget} label="Target amount" />

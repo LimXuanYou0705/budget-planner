@@ -67,6 +67,10 @@ export type Goal = {
   monthlyTarget: number; // sen — how much you aim to save each month (0 = none)
   saved: number;         // sen accumulated so far (carries forward across months)
   kind: 'savings' | 'sinking'; // sinking = saving up for an annual / one-off bill
+  // What this is actually for, in your own words — "3 months of expenses",
+  // "renewal every January". A name has to stay short enough to fit a card; this
+  // is where the reason lives.
+  note: string;
   // Retired rather than removed. A goal with savings records behind it can't be
   // deleted without orphaning the transactions paired to them, so it is hidden
   // from the pickers instead. Its balance still counts toward what you own — the
@@ -608,6 +612,7 @@ function loadState(parsed: any): State {
           // signed: an overspent month swept out of savings can take it negative
           saved: signed(g.saved),
           kind: g.kind === 'sinking' ? 'sinking' : 'savings',
+          note: typeof g.note === 'string' ? g.note.slice(0, 80) : '',
           archived: g.archived === true,
           excluded: g.excluded === true,
         }))

@@ -184,6 +184,12 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
                           ) : null}
                         </View>
                         <Text style={styles.goalName} numberOfLines={1}>{g.name}</Text>
+                        {/* One line only. Cards sit in a row that stretches to
+                            the tallest, so letting a note wrap would leave every
+                            other card with dead space beneath it. */}
+                        {g.note ? (
+                          <Text style={{ fontSize: 11, fontWeight: '600', color: C.muted, marginTop: 2 }} numberOfLines={1}>{g.note}</Text>
+                        ) : null}
                         <Text style={[styles.goalSub, g.saved < 0 && { color: C.danger }]}>
                           {g.saved < 0 ? '−' : ''}RM{money(Math.abs(g.saved))}{' '}
                           <Text style={{ color: C.faint }}>saved</Text>
