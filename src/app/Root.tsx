@@ -316,7 +316,7 @@ function Root() {
       <CategorySheet sheet={catSheet} onClose={() => setCatSheet({ open: false })} />
       <GoalSheet sheet={goalSheet} onClose={() => setGoalSheet({ open: false })} />
       <RecurringSheet sheet={recSheet} onClose={() => setRecSheet({ open: false })} />
-      <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} openGoal={() => { setTxnId(null); openGoal(); }} />
+      <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} openGoal={() => { setTxnId(null); openGoal(); }} openCategory={() => { setTxnId(null); openCategory(); }} />
       <AssetCategorySheet sheet={assetCatSheet} onClose={() => setAssetCatSheet({ open: false })} />
       <AssetAccountSheet sheet={assetAccSheet} onClose={() => setAssetAccSheet({ open: false })} />
       <WhatsNewSheet visible={whatsNew} onClose={closeWhatsNew} />

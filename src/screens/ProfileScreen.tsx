@@ -1,7 +1,6 @@
 import React, { useState, useContext } from 'react';
 import { View, ScrollView, Pressable, Switch, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { File, Paths } from 'expo-file-system';
 import { StorageAccessFramework, writeAsStringAsync } from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -9,10 +8,11 @@ import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { colors as C, money, tint } from '../../theme';
 import { styles, ThemeCtx } from '../theme/styles';
-import { useStore, archivedCategories, archivedAccounts } from '../../store';
+import { useStore, archivedCategories, archivedAccounts, archivedGoals, liveGoals } from '../../store';
 import { useDialog } from '../components/Dialog';
 import { PressableScale, Card, Text } from '../components/primitives';
-import { AccountChips } from '../components/AccountPicker';
+import { AccountPill } from '../components/AccountPicker';
+import { GoalPill } from '../components/GoalPicker';
 import { IncomeHistorySheet } from '../sheets/IncomeHistorySheet';
 import { ArchiveSheet } from '../sheets/ArchiveSheet';
 import { WhatsNewSheet } from '../sheets/WhatsNewSheet';
@@ -24,7 +24,7 @@ function ProfileScreen({ openIncome, go, openAssets }: any) {
   const [histOpen, setHistOpen] = useState(false);
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const archivedCount = archivedCategories(state).length + archivedAccounts(state).length;
+  const archivedCount = archivedCategories(state).length + archivedAccounts(state).length + archivedGoals(state).length;
   const { mode, setMode } = useContext(ThemeCtx);
   const confirmReset = () =>
     dialog('Reset all data?', 'This permanently clears your income, categories and transactions.', [
@@ -196,8 +196,8 @@ function ProfileScreen({ openIncome, go, openAssets }: any) {
         <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18, marginLeft: 2 }}>
           On the 1st of each month your income is added as a record. Pick the account it goes into and your balances will tally.
         </Text>
-        <View style={{ marginTop: 10 }}>
-          <AccountChips value={state.salaryAccountId} onChange={(id) => dispatch({ type: 'setSalaryAccount', accountId: id })} />
+        <View style={{ marginTop: 10, flexDirection: 'row' }}>
+          <AccountPill value={state.salaryAccountId} onChange={(id) => dispatch({ type: 'setSalaryAccount', accountId: id })} label="Pick an account" />
         </View>
       </Card>
 
@@ -239,33 +239,15 @@ function ProfileScreen({ openIncome, go, openAssets }: any) {
         {state.sweepEnabled ? (
           <View style={{ marginTop: 4 }}>
             <Text style={[styles.fieldLabel, { marginTop: 6 }]}>Sweep into</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 6, paddingHorizontal: 2 }}>
-              <Pressable
-                onPress={() => dispatch({ type: 'setSweepGoal', goalId: null })}
-                style={[styles.chip, !state.sweepGoalId && { borderColor: C.primary, backgroundColor: tint(C.primary, '1A') }]}
-              >
-                <Ionicons name="add-circle-outline" size={16} color={!state.sweepGoalId ? C.primary : C.inkSoft} />
-                <Text style={[styles.chipT, !state.sweepGoalId && { color: C.primary }]}>New Savings goal</Text>
-              </Pressable>
-              {state.goals.map((g) => {
-                const on = state.sweepGoalId === g.id;
-                return (
-                  <Pressable
-                    key={g.id}
-                    onPress={() => dispatch({ type: 'setSweepGoal', goalId: g.id })}
-                    style={[styles.chip, on && { borderColor: g.color, backgroundColor: tint(g.color, '1A') }]}
-                  >
-                    <MaterialCommunityIcons name={g.icon as any} size={16} color={on ? g.color : C.inkSoft} />
-                    <Text style={[styles.chipT, on && { color: g.color }]}>{g.name}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            {state.goals.length === 0 ? (
-              <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12, marginTop: 2 }}>
-                No goals yet — one called “Savings” will be created on the first sweep.
-              </Text>
-            ) : null}
+            <View style={{ flexDirection: 'row' }}>
+              <GoalPill
+                value={state.sweepGoalId}
+                onChange={(id) => dispatch({ type: 'setSweepGoal', goalId: id })}
+                label="Sweep into"
+                noneLabel="New Savings goal"
+                noneSub="One is created the first time a month is swept"
+              />
+            </View>
           </View>
         ) : null}
       </Card>

@@ -41,6 +41,11 @@ export const RELEASES: Release[] = [
         body: 'Label where money came from — Salary, Bonus, a refund — from a list of its own, so picking one never offers you "Groceries". Your budget cards stay about spending.',
       },
       {
+        icon: 'lock-closed-outline',
+        title: 'Track savings you can’t spend',
+        body: "Turn off “Counts as available” on a goal — EPF, a locked deposit — and it keeps its balance and history but stays out of computed assets, so what you reconcile against your accounts is money you could really move.",
+      },
+      {
         icon: 'archive-outline',
         title: 'Archive instead of delete',
         body: "A category your records already use can't be deleted without changing what they say, so it is archived instead. Profile → Archived lists everything retired, ready to restore.",

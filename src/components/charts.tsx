@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, Pressable } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import Svg, { Circle } from 'react-native-svg';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
@@ -162,7 +163,7 @@ function TrendsChart({ data, selected, onSelect, colorFor }: { data: { key: numb
   );
 }
 
-function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal }: { goals: Goal[]; total: number; thisMonth: number; keepTotal?: number; committedTotal?: number }) {
+function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, excludedTotal }: { goals: Goal[]; total: number; thisMonth: number; keepTotal?: number; committedTotal?: number; excludedTotal?: number }) {
   const funded = goals.filter((g) => g.saved > 0);
   return (
     <Card style={{ marginBottom: 12 }}>
@@ -171,14 +172,45 @@ function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal }
         {thisMonth > 0 ? <Text style={styles.savTotDelta}>+RM{money(thisMonth)} this month</Text> : null}
       </View>
       <Text style={styles.savTotBig}>RM{money(total)}</Text>
-      {/* The headline lumps everything together, so break out how much of it is
-          actually free versus already promised to a bill. */}
-      {/* Wraps rather than overflowing: two long figures side by side would run
+      {/* The headline lumps everything together, so break out what's actually
+          free, what's already promised to a bill, and what you can't reach. The
+          three don't overlap, so they add back up to the figure above.
+          Wraps rather than overflowing — two long figures side by side would run
           off the card, and these are the numbers most worth reading. */}
-      {committedTotal ? (
+      {committedTotal || excludedTotal ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2, marginTop: 6 }}>
           <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.positive }}>RM{money(keepTotal ?? 0)} to keep</Text>
-          <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>RM{money(committedTotal)} committed</Text>
+          {committedTotal ? <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>RM{money(committedTotal)} committed</Text> : null}
+          {excludedTotal ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Ionicons name="lock-closed" size={11} color={C.warn} />
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.warn }}>RM{money(excludedTotal)} locked</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Spells out the consequence in words. The figure above and the one on the
+          computed-assets card differ by exactly this, and a reader who hasn't
+          been told that will read it as the app contradicting itself. */}
+      {/* Keep this sentence short. Roughly 41 characters fit per line here, so
+          anything past ~82 spills onto a third line that holds two words — which
+          looks like a box with an empty line in it rather than wrapped text.
+          The rest of the explanation lives on the LOCKED group heading below, so
+          it doesn't need repeating.
+          includeFontPadding: false drops the space Android reserves above the
+          ascender and below the descender, which the background would otherwise
+          show as a rim of dead pixels. The flex sits on a wrapper View, never on
+          the Text: a Text that is itself a flex child is sized through Yoga's
+          grow/shrink pass and mis-measures when it contains nested Text. */}
+      {excludedTotal ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: tint(C.warn, '14'), borderRadius: 12, paddingVertical: 9, paddingHorizontal: 10, marginTop: 10 }}>
+          <Ionicons name="information-circle-outline" size={15} color={C.warn} style={{ marginTop: 1 }} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 12, fontWeight: '600', color: C.inkSoft, includeFontPadding: false }}>
+              Only <Text style={{ fontWeight: '800', color: C.ink }}>RM{money(total - excludedTotal)}</Text> counts toward what you hold — the rest is locked.
+            </Text>
+          </View>
         </View>
       ) : null}
       {total > 0 ? (
@@ -189,8 +221,15 @@ function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal }
           <View style={styles.savLegend}>
             {funded.map((g) => (
               <View key={g.id} style={styles.savLegendItem}>
-                <View style={[styles.legendDot, { backgroundColor: g.color }]} />
-                <Text style={styles.savLegendT} numberOfLines={1}>{g.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{money(g.saved)}</Text></Text>
+                {/* marginRight: 0 — the row's own gap already spaces the dot, and
+                    legendDot's built-in margin was doubling it */}
+                <View style={[styles.legendDot, { backgroundColor: g.color, marginRight: 0 }]} />
+                {/* No numberOfLines and no shrink: the name and the figure are
+                    the point of the legend, so a long one wraps within the item
+                    rather than being cut off with an ellipsis. */}
+                <Text style={[styles.savLegendT, { flexShrink: 1 }]}>
+                  {g.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{money(g.saved)}</Text>
+                </Text>
               </View>
             ))}
           </View>

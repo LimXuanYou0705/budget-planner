@@ -6,7 +6,7 @@ import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { MONTHS, monthKey, tick, fmtDate } from '../lib/format';
 import { useStore, newId, savedInMonth, savingRecords, monthEndTs } from '../../store';
-import { Text, GButton, Bar } from '../components/primitives';
+import { Text, GButton, Bar, TxnRow } from '../components/primitives';
 import { SheetShell, AmountField, DateField, MonthBar } from '../components/inputs';
 import { AccountChips } from '../components/AccountPicker';
 import { TypePicker } from '../components/TypePicker';
@@ -249,28 +249,38 @@ function ContributeSheet({ goalId, month: monthProp, onClose, openEdit, openTxn 
                 const inward = e.amount >= 0;
                 // blue in, orange out — the same two colours the toggle above uses
                 const color = typeColor(inward ? 'save' : 'payout');
-                const fallback = e.source === 'sweep' ? 'Swept in' : inward ? 'Added to savings' : 'Paid out';
-                // These rows ARE transactions. Tapping one opens the same editor
-                // as tapping it on Home, rather than being a read-only echo.
-                const open = e.txnId ? () => { tick(); onClose(); openTxn(e.txnId as string); } : undefined;
+                // The transaction behind this record. Where there is one, the row
+                // is rendered by TxnRow — the same component Home uses — so the
+                // category, note and account read identically wherever you meet
+                // it. A swept leftover has no transaction, so it keeps a plain row.
+                const txn = e.txnId ? state.transactions.find((t) => t.id === e.txnId) ?? null : null;
+                const open = txn ? () => { tick(); onClose(); openTxn(txn.id); } : undefined;
                 return (
-                  <Pressable key={e.id} onPress={open} disabled={!open} style={[styles.histRow, { marginBottom: 8 }]}>
-                    <View style={[styles.rowIc, { backgroundColor: tint(color, '22'), marginRight: 0 }]}>
-                      <MaterialCommunityIcons name={inward ? 'arrow-down' : 'arrow-up'} size={17} color={color} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.histMonth} numberOfLines={1}>{e.note || fallback}</Text>
-                      <Text style={styles.histSub}>
-                        {fmtDate(e.date)}{e.source === 'sweep' ? ' · auto-swept' : ''}{open ? ' · tap to edit' : ''}
-                      </Text>
-                    </View>
-                    <Text style={{ fontWeight: '800', fontSize: 13.5, color, marginRight: 4 }}>
-                      {inward ? '+' : '−'}RM{money(Math.abs(e.amount))}
-                    </Text>
+                  <View key={e.id} style={[styles.histRow, { marginBottom: 8, paddingVertical: 2, paddingRight: 8 }]}>
+                    <Pressable onPress={open} disabled={!open} style={{ flex: 1 }}>
+                      {txn ? (
+                        // goalOf is deliberately not passed: naming the goal on
+                        // every row inside that goal's own sheet is noise
+                        <TxnRow t={txn} categories={state.categories} accounts={state.assetAccounts} />
+                      ) : (
+                        <View style={styles.txnRow}>
+                          <View style={[styles.txnIc, { backgroundColor: tint(color, '22') }]}>
+                            <MaterialCommunityIcons name={inward ? 'arrow-down' : 'arrow-up'} size={18} color={color} />
+                          </View>
+                          <View style={styles.flex}>
+                            <Text style={styles.txnName}>{e.source === 'sweep' ? 'Swept in' : inward ? 'Added to savings' : 'Paid out'}</Text>
+                            <Text style={styles.txnDate} numberOfLines={1}>{e.note ? `${e.note} · ${fmtDate(e.date)}` : fmtDate(e.date)}</Text>
+                          </View>
+                          <Text style={[styles.txnAmt, { color }]}>
+                            {inward ? '+' : '−'}RM{money(Math.abs(e.amount))}
+                          </Text>
+                        </View>
+                      )}
+                    </Pressable>
                     <Pressable onPress={() => removeEntry(e)} hitSlop={8} style={styles.histIconBtn}>
                       <Ionicons name="trash-outline" size={15} color={C.danger} />
                     </Pressable>
-                  </Pressable>
+                  </View>
                 );
               })}
             </>

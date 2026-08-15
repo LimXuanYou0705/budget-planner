@@ -2,10 +2,10 @@ import React from 'react';
 import { View, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { colors as C, tint } from '../../theme';
+import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { tick } from '../lib/format';
-import { useStore, archivedCategories, archivedAccounts } from '../../store';
+import { useStore, archivedCategories, archivedAccounts, archivedGoals } from '../../store';
 import { Text } from '../components/primitives';
 import { SheetShell } from '../components/inputs';
 
@@ -19,7 +19,8 @@ function ArchiveSheet({ visible, onClose }: { visible: boolean; onClose: () => v
   const { state, dispatch } = useStore();
   const cats = archivedCategories(state);
   const accounts = archivedAccounts(state);
-  const empty = cats.length === 0 && accounts.length === 0;
+  const goals = archivedGoals(state);
+  const empty = cats.length === 0 && accounts.length === 0 && goals.length === 0;
 
   const Row = ({ icon, color, name, sub, onRestore }: { icon: string; color: string; name: string; sub: string; onRestore: () => void }) => (
     <View style={[styles.histRow, { marginBottom: 8 }]}>
@@ -61,6 +62,23 @@ function ArchiveSheet({ visible, onClose }: { visible: boolean; onClose: () => v
               name={c.name}
               sub={c.kind === 'income' ? 'Income category' : 'Spending category'}
               onRestore={() => dispatch({ type: 'updateCategory', id: c.id, patch: { archived: false } })}
+            />
+          ))}
+        </>
+      ) : null}
+
+      {goals.length > 0 ? (
+        <>
+          <Text style={styles.fieldLabel}>Goals</Text>
+          {goals.map((g) => (
+            <Row
+              key={g.id}
+              icon={g.icon}
+              color={g.color}
+              name={g.name}
+              // the balance is still counted; only the pickers stopped offering it
+              sub={`${g.kind === 'sinking' ? 'Sinking fund' : 'Savings'} · RM${money(g.saved)} still held`}
+              onRestore={() => dispatch({ type: 'updateGoal', id: g.id, patch: { archived: false } })}
             />
           ))}
         </>

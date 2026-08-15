@@ -59,10 +59,15 @@ export const gradient = {
 
 export const PALETTE = ['#3B82F6', '#10B981', '#F59E0B', '#FB7185', '#22D3EE', '#A3E635', '#38BDF8', '#FBBF24'];
 
-// MaterialCommunityIcons names (rendered as colored vector icons)
+// MaterialCommunityIcons names (rendered as colored vector icons).
+// One pool for both category lists — spending first, then the ones that suit
+// income — so nothing is off limits to either. A refund belongs in an income
+// category and a bank fee in a spending one; the picker shouldn't decide that.
 export const ICONS = [
   'cart', 'food', 'home', 'car', 'gas-station', 'lightbulb', 'cellphone', 'movie',
   'dumbbell', 'medical-bag', 'airplane', 'gift', 'tshirt-crew', 'coffee', 'piggy-bank', 'chart-line', 'school', 'parking',
+  'cash-plus', 'account-cash', 'briefcase', 'laptop', 'hand-coin', 'cash-refund',
+  'bank', 'trending-up', 'currency-usd', 'wallet-giftcard', 'sack', 'cash-multiple',
 ];
 
 // Icons for the assets register — places money sits, rather than things you buy.

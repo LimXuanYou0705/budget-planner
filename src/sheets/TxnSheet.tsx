@@ -5,12 +5,13 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { parseMoney, tick } from '../lib/format';
-import { useStore, newId, categoriesOf } from '../../store';
+import { useStore, newId } from '../../store';
 import type { AddMode } from '../lib/txnType';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField, DateField } from '../components/inputs';
 import { AccountChips } from '../components/AccountPicker';
 import { GoalPill } from '../components/GoalPicker';
+import { CategoryPill } from '../components/CategoryPicker';
 import { TypePicker } from '../components/TypePicker';
 import { useDialog } from '../components/Dialog';
 
@@ -18,7 +19,7 @@ import { useDialog } from '../components/Dialog';
 // linked to a goal, so it is a mode here rather than a stored type.
 const TXN_TYPES = ['expense', 'income', 'transfer', 'save', 'payout'] as const;
 
-function TxnSheet({ txnId, onClose, openGoal }: { txnId: string | null; onClose: () => void; openGoal: () => void }) {
+function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | null; onClose: () => void; openGoal: () => void; openCategory: () => void }) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const txn = txnId ? state.transactions.find((t) => t.id === txnId) : null;
@@ -53,7 +54,6 @@ function TxnSheet({ txnId, onClose, openGoal }: { txnId: string | null; onClose:
   const usesGoal = type === 'save' || type === 'payout';
   // a pay-out is an expense, so it picks from the expense list
   const catKind: 'expense' | 'income' = type === 'income' ? 'income' : 'expense';
-  const cats = categoriesOf(state, catKind, catId); // keep an archived pick visible
   // the current pick belongs to one list; switching lists drops it
   const changeType = (t: typeof type) => {
     if ((t === 'income') !== (type === 'income')) setCatId(null);
@@ -136,22 +136,7 @@ function TxnSheet({ txnId, onClose, openGoal }: { txnId: string | null; onClose:
       {type !== 'transfer' && type !== 'save' ? (
         <>
           <Text style={styles.fieldLabel}>Category</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 2 }} keyboardShouldPersistTaps="handled">
-            {cats.map((c) => {
-              const on = catId === c.id;
-              return (
-                <Pressable key={c.id} onPress={() => { tick(); setCatId(on ? null : c.id); }} style={[styles.chip, on && { borderColor: c.color, backgroundColor: tint(c.color, '1A') }]}>
-                  <MaterialCommunityIcons name={c.icon as any} size={16} color={on ? c.color : C.inkSoft} />
-                  <Text style={[styles.chipT, on && { color: c.color }]}>{c.name}</Text>
-                </Pressable>
-              );
-            })}
-            {cats.length === 0 ? (
-              <Text style={{ color: C.muted, fontWeight: '600', fontSize: 13, alignSelf: 'center' }}>
-                {catKind === 'income' ? 'No income categories yet' : 'No categories yet'}
-              </Text>
-            ) : null}
-          </ScrollView>
+          <CategoryPill value={catId} onChange={setCatId} kind={catKind} onCreate={openCategory} />
         </>
       ) : null}
 

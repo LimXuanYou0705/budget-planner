@@ -182,8 +182,15 @@ const makeStyles = () => StyleSheet.create({
   savTotDelta: { fontSize: 12.5, fontWeight: '800', color: C.positive },
   savTotBig: { fontSize: 30, fontWeight: '800', color: C.ink, marginTop: 2, letterSpacing: -0.5 },
   savBar: { flexDirection: 'row', height: 10, borderRadius: 6, overflow: 'hidden', marginTop: 12, backgroundColor: C.line },
-  savLegend: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 },
-  savLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '47%' },
+  // columnGap/rowGap separately: a plain `gap` would put the same 10px between
+  // wrapped lines as between neighbours, which reads as a much looser block.
+  savLegend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 6, marginTop: 10 },
+  // No fixed column width. Pinning each item to half the row forced a two-column
+  // grid, and a long goal name or a big figure then overflowed its box straight
+  // into the neighbour. Items are now as wide as their content and wrap to the
+  // next line when they stop fitting; maxWidth only stops a single very long one
+  // from running past the card.
+  savLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
   savLegendT: { fontSize: 12, fontWeight: '700', color: C.ink },
   footNote: { textAlign: 'center', color: C.faint, fontSize: 12, fontWeight: '600', marginTop: 22 },
 

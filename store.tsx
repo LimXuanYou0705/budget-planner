@@ -67,6 +67,16 @@ export type Goal = {
   monthlyTarget: number; // sen — how much you aim to save each month (0 = none)
   saved: number;         // sen accumulated so far (carries forward across months)
   kind: 'savings' | 'sinking'; // sinking = saving up for an annual / one-off bill
+  // Retired rather than removed. A goal with savings records behind it can't be
+  // deleted without orphaning the transactions paired to them, so it is hidden
+  // from the pickers instead. Its balance still counts toward what you own — the
+  // money didn't go anywhere.
+  archived: boolean;
+  // Tracked, but not part of what you can actually get at — EPF, a locked
+  // deposit, anything you're saving into and watching grow but can't spend.
+  // Its balance is kept and shown; it just stays out of computed assets, so the
+  // figure you reconcile against your accounts is money you could really move.
+  excluded: boolean;
 };
 
 // A savings contribution toward a goal — a record in its own right, with a date
@@ -598,6 +608,8 @@ function loadState(parsed: any): State {
           // signed: an overspent month swept out of savings can take it negative
           saved: signed(g.saved),
           kind: g.kind === 'sinking' ? 'sinking' : 'savings',
+          archived: g.archived === true,
+          excluded: g.excluded === true,
         }))
     : [];
   const recurring: Recurring[] = Array.isArray(parsed.recurring)
@@ -789,7 +801,18 @@ export const spentFor = (s: State, catId: string) =>
 export const categoriesOf = (s: State, kind: 'expense' | 'income', keep?: string | null) =>
   s.categories.filter((c) => c.kind === kind && (!c.archived || c.id === keep));
 
+// Goals still worth adding to. Archived ones keep their balance and stay in
+// every total — only the pickers stop offering them.
+export const liveGoals = (s: State, keep?: string | null) =>
+  s.goals.filter((g) => !g.archived || g.id === keep);
+
+// How many savings records sit behind a goal. Above zero means deleting it would
+// strand the transactions paired to them, so it is archived instead.
+export const recordsInGoal = (s: State, goalId: string) =>
+  s.savings.filter((e) => e.goalId === goalId).length;
+
 // Everything retired but not thrown away, for the archive screen.
+export const archivedGoals = (s: State) => s.goals.filter((g) => g.archived);
 export const archivedCategories = (s: State) => s.categories.filter((c) => c.archived);
 export const archivedAccounts = (s: State) => s.assetAccounts.filter((a) => a.archived);
 
@@ -890,9 +913,19 @@ export const latestAssetRecord = (s: State): AssetRecord | null => sortedAssetRe
 export const assetRecordForMonth = (s: State, month: number): AssetRecord | null =>
   sortedAssetRecords(s).find((r) => mk(r.date) === month) ?? null;
 
-// Total saved across every goal right now — the figure frozen onto a record as
-// `computedSaved` so past records still reconcile against what was true then.
-export const goalsSavedTotal = (s: State) => s.goals.reduce((a, g) => a + g.saved, 0);
+// Total saved across the goals you can actually reach — the figure frozen onto a
+// record as `computedSaved`, so what a record reconciles against is money that
+// could really be in an account. Goals marked excluded (EPF and the like) are
+// deliberately left out; goalsHeldTotal has the full picture.
+export const goalsSavedTotal = (s: State) => s.goals.reduce((a, g) => a + (g.excluded ? 0 : g.saved), 0);
+
+// Everything set aside, reachable or not — what the Savings & Goals card shows,
+// since you are still saving it even if you can't spend it.
+export const goalsHeldTotal = (s: State) => s.goals.reduce((a, g) => a + g.saved, 0);
+
+// The part held back from computed assets, so the difference can be named rather
+// than left as an unexplained gap.
+export const goalsExcludedTotal = (s: State) => s.goals.reduce((a, g) => a + (g.excluded ? g.saved : 0), 0);
 
 // Every month's unspent income added together, not just this month's — so
 // editing something from three months ago moves the total.

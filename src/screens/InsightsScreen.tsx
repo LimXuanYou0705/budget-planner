@@ -253,14 +253,16 @@ function InsightsScreen({ month, setMonth, openTransactions }: any) {
           the edge. A single control that names the current one, with the dates
           it resolves to beside it, says more in less space. */}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 2, marginBottom: 10 }}>
+        {/* Dates on the left, the control on the right — the thumb reaches the
+            right-hand side, and the reading order runs value then change. */}
+        <Text style={{ flex: 1, color: C.muted, fontWeight: '700', fontSize: 12.5 }} numberOfLines={1}>
+          {rangeLabel(range, fromTs, toTs)}
+        </Text>
         <Pressable onPress={() => { tick(); setRangeOpen(true); }} style={[styles.pickerPill, { borderColor: tint(C.primary, '55') }]}>
           <Ionicons name="calendar-outline" size={16} color={C.primary} />
           <Text style={styles.chipT}>{RANGES.find((r) => r.key === range)?.label ?? 'Period'}</Text>
           <Ionicons name="chevron-down" size={12} color={C.faint} />
         </Pressable>
-        <Text style={{ flex: 1, textAlign: 'right', color: C.muted, fontWeight: '700', fontSize: 12.5 }} numberOfLines={1}>
-          {rangeLabel(range, fromTs, toTs)}
-        </Text>
       </View>
 
       <SheetShell visible={rangeOpen} onClose={() => setRangeOpen(false)}>

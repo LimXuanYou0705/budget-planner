@@ -10,9 +10,10 @@ import { GButton, Text } from '../components/primitives';
 import { DateField, CalcPad } from '../components/inputs';
 import { AccountPill } from '../components/AccountPicker';
 import { GoalPill } from '../components/GoalPicker';
+import { CategoryPill } from '../components/CategoryPicker';
 import { TypePicker } from '../components/TypePicker';
+import { peekLastPicked, loadLastPicked, rememberAccount, rememberGoal } from '../lib/lastPicked';
 import type { AddMode } from '../lib/txnType';
-import { loadLastAccount, rememberLastAccount } from '../lib/lastAccount';
 
 const MODES = ['expense', 'income', 'transfer', 'save', 'payout'] as const;
 
@@ -21,10 +22,12 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
   const [amount, setAmount] = useState('0');
   const [type, setType] = useState<AddMode>('expense');
   const [catId, setCatId] = useState<string | null>(null);
-  const [goalId, setGoalId] = useState<string | null>(null);
+  // seeded from the in-memory cache so the pills are right on the first frame;
+  // the effect below covers the first open after an app launch
+  const [goalId, setGoalId] = useState<string | null>(() => peekLastPicked()?.goalId ?? null);
   const [note, setNote] = useState('');
   const [date, setDate] = useState<number>(Date.now());
-  const [accountId, setAccountId] = useState<string | null>(null);
+  const [accountId, setAccountId] = useState<string | null>(() => peekLastPicked()?.accountId ?? null);
   const [toAccountId, setToAccountId] = useState<string | null>(null);
   const parsedAmt = evalExpr(amount);
   const goal = goalId ? state.goals.find((g) => g.id === goalId) ?? null : null;
@@ -45,22 +48,19 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
   const display = hasOp ? fmtExpr(amount) : formatTyped(amount);
   const press = (k: string) => setAmount((p) => applyKey(p, k));
 
-  // Preselect whatever account you used last, so tagging is normally zero taps.
-  // Only if it still exists — a deleted account falls back to unassigned.
+  // Carry over whatever you picked last, saved or not — see lib/lastPicked.
+  // Only if it still exists and hasn't been archived; otherwise the pill would
+  // show a name you can no longer choose.
   useEffect(() => {
-    loadLastAccount().then((id) => {
-      if (id && state.assetAccounts.some((a) => a.id === id && !a.archived)) setAccountId(id);
+    loadLastPicked().then((p) => {
+      if (p.accountId && state.assetAccounts.some((a) => a.id === p.accountId && !a.archived)) setAccountId(p.accountId);
+      if (p.goalId && state.goals.some((g) => g.id === p.goalId && !g.archived)) setGoalId(p.goalId);
     });
   }, []);
 
-  // Keep a goal selected without ever overriding your choice. This also picks up
-  // a goal you just created from the picker's "Create a goal" link, since the
-  // selection is still empty when you come back.
-  useEffect(() => {
-    if (goalId && state.goals.some((g) => g.id === goalId)) return;
-    const fallback = state.goals.find((g) => g.id === state.sweepGoalId) ?? state.goals[0];
-    setGoalId(fallback ? fallback.id : null);
-  }, [state.goals]);
+  // Every pick is remembered at the moment it is made, not on save.
+  const pickAccount = (id: string | null) => { setAccountId(id); rememberAccount(id); };
+  const pickGoal = (id: string | null) => { setGoalId(id); rememberGoal(id); };
 
   const reset = () => {
     setAmount('0'); setNote(''); setCatId(null); setType('expense');
@@ -115,7 +115,6 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
         },
       });
     }
-    rememberLastAccount(accountId);
     reset();
     go('home');
   };
@@ -142,51 +141,40 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
         <Text style={styles.amountSub}>{parsedAmt != null ? `= RM ${money(parsedAmt)}` : 'keep typing…'}</Text>
       ) : null}
 
-      {/* Every branch below is the same ScrollView wrapper on purpose: the rows
-          under it must sit at an identical height whichever type is picked, or
-          switching type makes the whole form jump. */}
-      {type === 'expense' || type === 'payout' || type === 'income' ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 6, paddingHorizontal: 2, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
-          {/* A pay-out is an expense that comes out of a fund, so it needs both:
-              which fund it leaves, and what it was spent on. */}
-          {type === 'payout' ? <GoalPill value={goalId} onChange={setGoalId} label="From fund" onCreate={openGoal} /> : null}
-          {/* Income has its own list — Salary, Bonus, Refund — so picking one
-              can't offer you "Groceries". */}
-          {cats.map((c) => {
-            const on = catId === c.id;
-            return (
-              <Pressable key={c.id} onPress={() => { tick(); setCatId(on ? null : c.id); }} style={[styles.chip, on && { borderColor: c.color, backgroundColor: tint(c.color, '1A') }]}>
-                <MaterialCommunityIcons name={c.icon as any} size={16} color={on ? c.color : C.inkSoft} />
-                <Text style={[styles.chipT, on && { color: c.color }]}>{c.name}</Text>
-              </Pressable>
-            );
-          })}
-          <Pressable onPress={() => openCategory(undefined, catKind)} style={styles.chipAdd}>
-            <Ionicons name="add" size={16} color={C.primary} />
-            <Text style={[styles.chipT, { color: C.primary }]}>New</Text>
-          </Pressable>
-        </ScrollView>
-      ) : type === 'save' ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 6, paddingHorizontal: 2, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
-          <Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>Into</Text>
-          <GoalPill value={goalId} onChange={setGoalId} label="Pick a goal" onCreate={openGoal} />
-          {goal ? (
-            <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12 }}>Comes off what's left to spend</Text>
-          ) : (
-            <Text style={{ color: C.danger, fontWeight: '600', fontSize: 12 }}>Pick a goal to save into</Text>
-          )}
-        </ScrollView>
-      ) : type === 'transfer' ? (
-        // a transfer has no category, so this row carries the destination instead —
-        // same ScrollView wrapper, so the row below stays at the same height
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 6, paddingHorizontal: 2, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
-          <Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>To</Text>
-          <AccountPill value={toAccountId} onChange={setToAccountId} label="Destination" />
-          {toAccountId && toAccountId === accountId ? (
-            <Text style={{ color: C.danger, fontWeight: '600', fontSize: 12 }}>Pick a different account</Text>
-          ) : null}
-        </ScrollView>
-      ) : null}
+      {/* One wrapper for every type, not a branch each: the rows under it must
+          sit at an identical height whichever type is picked, or switching type
+          makes the whole form jump. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 6, paddingHorizontal: 2, alignItems: 'center' }} keyboardShouldPersistTaps="handled">
+        {type === 'transfer' ? (
+          <>
+            <Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>To</Text>
+            <AccountPill value={toAccountId} onChange={setToAccountId} label="Destination" />
+            {toAccountId && toAccountId === accountId ? (
+              <Text style={{ color: C.danger, fontWeight: '600', fontSize: 12 }}>Pick a different account</Text>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {/* A pay-out is an expense that comes out of a fund, so it needs
+                both: which fund it leaves, and what it was spent on. */}
+            {usesGoal ? (
+              <>
+                <Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>{type === 'save' ? 'Into' : 'From'}</Text>
+                <GoalPill value={goalId} onChange={pickGoal} label={type === 'save' ? 'Pick a goal' : 'Pick a fund'} onCreate={openGoal} />
+              </>
+            ) : null}
+            {/* Income picks from its own list, so it is never offered "Groceries" */}
+            {type !== 'save' ? (
+              <CategoryPill value={catId} onChange={setCatId} kind={catKind} onCreate={() => openCategory(undefined, catKind)} />
+            ) : null}
+            {usesGoal && !goal ? (
+              <Text style={{ color: C.danger, fontWeight: '600', fontSize: 12 }}>
+                {type === 'save' ? 'Pick a goal to save into' : 'Pick a fund to pay from'}
+              </Text>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
 
       {/* Date + account + note on one row — keeps the category chips above the
           fold. The account pill opens its list in a sheet, so it adds no height. */}
@@ -194,7 +182,7 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
         <DateField value={date} onChange={setDate} compact />
         {/* On a save this is only a note of WHERE the set-aside money sits — it
             moves no balance, because the money hasn't gone anywhere. */}
-        <AccountPill value={accountId} onChange={setAccountId} label={type === 'income' ? 'Into' : type === 'save' ? 'Held in' : 'From'} />
+        <AccountPill value={accountId} onChange={pickAccount} label={type === 'income' ? 'Into' : type === 'save' ? 'Held in' : 'From'} />
         <View style={styles.metaNote}>
           <Ionicons name="create-outline" size={16} color={C.muted} />
           <TextInput value={note} onChangeText={setNote} placeholder="Note" placeholderTextColor={C.faint} style={styles.metaNoteInput} />

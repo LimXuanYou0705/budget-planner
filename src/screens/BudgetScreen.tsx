@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey } from '../lib/format';
-import { useStore, totalBudgeted, savingsForMonth, savedInMonth, totalLeftToSpend, categoriesOf } from '../../store';
+import { useStore, totalBudgeted, savingsForMonth, savedInMonth, totalLeftToSpend, categoriesOf, liveGoals, archivedGoals, goalsSavedTotal, goalsHeldTotal, goalsExcludedTotal } from '../../store';
 import { PressableScale, Card, GButton, EmptyState, SectionHeader, Bar, Text } from '../components/primitives';
 import { SavingsTotalCard } from '../components/charts';
 import { ContributeSheet } from '../sheets/ContributeSheet';
@@ -22,18 +22,31 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
   const incomeCats = categoriesOf(state, 'income');
   const hasCats = expenseCats.length > 0;
   const hasGoals = state.goals.length > 0;
-  const totalSaved = state.goals.reduce((a: number, g: any) => a + g.saved, 0);
+  // Two different totals, deliberately. The Savings card shows everything you
+  // have set aside; computed assets counts only what you could actually get at.
+  const heldTotal = goalsHeldTotal(state);
+  const reachable = goalsSavedTotal(state);
+  const excludedTotal = goalsExcludedTotal(state);
   // sinking funds are earmarked for a bill, so they're reported apart from savings
-  const keepGoals = state.goals.filter((g) => g.kind !== 'sinking');
-  const sinkGoals = state.goals.filter((g) => g.kind === 'sinking');
-  const keepTotal = keepGoals.reduce((a, g) => a + g.saved, 0);
-  const committedTotal = sinkGoals.reduce((a, g) => a + g.saved, 0);
+  const live = liveGoals(state);
+  // Three groups that don't overlap, so every goal appears exactly once and the
+  // split under the headline adds back up to it: what's free, what's promised to
+  // a bill, and what you can't get at yet.
+  const keepGoals = live.filter((g) => g.kind !== 'sinking' && !g.excluded);
+  const sinkGoals = live.filter((g) => g.kind === 'sinking' && !g.excluded);
+  const lockedGoals = live.filter((g) => g.excluded);
+  const retired = archivedGoals(state);
+  // Totals cover EVERY goal, archived included: retiring one hides it from the
+  // pickers, it doesn't spend the money.
+  const sum = (f: (g: (typeof state.goals)[number]) => boolean) => state.goals.reduce((a, g) => a + (f(g) ? g.saved : 0), 0);
+  const keepTotal = sum((g) => g.kind !== 'sinking' && !g.excluded);
+  const committedTotal = sum((g) => g.kind === 'sinking' && !g.excluded);
   const saved = savingsForMonth(state, ym);
   // Every month's leftover, not just this month's: goal.saved is a running total
   // and pairing it with a single month would leave earlier unswept months out of
   // the picture entirely.
   const leftNow = totalLeftToSpend(state);
-  const computed = totalSaved + leftNow;
+  const computed = reachable + leftNow;
   const [contribId, setContribId] = useState<string | null>(null);
   const { spentByCat, uncatSpent, earnedByCat } = useMemo(() => {
     const map = new Map<string, number>();
@@ -108,7 +121,13 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
         <View style={{ flexDirection: 'row', marginTop: 12, gap: 10 }}>
           <View style={styles.flex}>
             <Text style={styles.incomeLabel}>Tracked in goals</Text>
-            <Text style={styles.tcAmt}>RM{money(totalSaved)}</Text>
+            <Text style={styles.tcAmt}>RM{money(reachable)}</Text>
+            {/* Without this the two cards look like they disagree. */}
+            {excludedTotal > 0 ? (
+              <Text style={{ color: C.warn, fontWeight: '700', fontSize: 11, marginTop: 2 }} numberOfLines={2}>
+                RM{money(excludedTotal)} locked, not included
+              </Text>
+            ) : null}
           </View>
           <View style={styles.flex}>
             <Text style={styles.incomeLabel}>Left to spend</Text>
@@ -122,27 +141,52 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
       <View onLayout={(e) => { yRef.current.goals = e.nativeEvent.layout.y; }}>
         <SectionHeader title="Savings & Goals" action={hasGoals ? '+ Add' : undefined} onAction={() => openGoal()} />
       </View>
-      {hasGoals ? <SavingsTotalCard goals={state.goals} total={totalSaved} thisMonth={saved} keepTotal={keepTotal} committedTotal={committedTotal} /> : null}
+      {hasGoals ? <SavingsTotalCard goals={state.goals} total={heldTotal} thisMonth={saved} keepTotal={keepTotal} committedTotal={committedTotal} excludedTotal={excludedTotal} /> : null}
       {hasGoals ? (
         <>
           {/* Kept apart on purpose: sinking funds are money already promised to a
               bill, so lumping them in with savings overstates what's actually free. */}
-          {([['savings', 'YOURS TO KEEP', keepGoals], ['sinking', 'COMMITTED TO BILLS', sinkGoals]] as const).map(([k, label, list]) =>
+          {/* Archived goals still appear, in their own group: their balance is
+              still part of the total above, so hiding them entirely would leave
+              the card refusing to add up. */}
+          {([
+            ['savings', 'YOURS TO KEEP', keepGoals],
+            ['sinking', 'COMMITTED TO BILLS', sinkGoals],
+            ['locked', "LOCKED · NOT COUNTED", lockedGoals],
+            ['archived', 'ARCHIVED', retired],
+          ] as const).map(([k, label, list]) =>
             list.length === 0 ? null : (
               <View key={k}>
-                <Text style={[styles.savTotLabel, { marginTop: 14, marginBottom: 8, marginLeft: 4 }]}>{label}</Text>
+                <Text style={[styles.savTotLabel, { marginTop: 14, marginBottom: 8, marginLeft: 4 }, k === 'locked' && { color: C.warn }]}>{label}</Text>
+                {k === 'locked' ? (
+                  <Text style={{ color: C.muted, fontWeight: '600', fontSize: 11.5, marginTop: -4, marginBottom: 8, marginLeft: 4, lineHeight: 16 }}>
+                    Still saved and still tracked, but left out of computed assets — you can't spend it yet.
+                  </Text>
+                ) : null}
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 2, paddingHorizontal: 2 }}>
                   {list.map((g) => {
                     const thisMo = savedInMonth(state, g.id, ym);
                     const mp = g.monthlyTarget > 0 ? (thisMo / g.monthlyTarget) * 100 : g.target > 0 ? (g.saved / g.target) * 100 : 0;
                     return (
-                      <PressableScale key={g.id} onPress={() => setContribId(g.id)} style={[styles.goalCard, shadow.sm]}>
-                        <View style={[styles.goalIc, { backgroundColor: tint(g.color, '22') }]}>
-                          <MaterialCommunityIcons name={g.icon as any} size={20} color={g.color} />
+                      <PressableScale key={g.id} onPress={() => setContribId(g.id)} style={[styles.goalCard, shadow.sm, k === 'archived' && { opacity: 0.6 }]}>
+                        <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                          <View style={[styles.goalIc, { backgroundColor: tint(g.color, '22') }]}>
+                            <MaterialCommunityIcons name={g.icon as any} size={20} color={g.color} />
+                          </View>
+                          <View style={styles.flex} />
+                          {/* A lock on the card itself: the group heading is off
+                              screen once this row is scrolled sideways. */}
+                          {g.excluded ? (
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: tint(C.warn, '1F'), borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3 }}>
+                              <Ionicons name="lock-closed" size={10} color={C.warn} />
+                              <Text style={{ fontSize: 9.5, fontWeight: '800', color: C.warn }}>LOCKED</Text>
+                            </View>
+                          ) : null}
                         </View>
                         <Text style={styles.goalName} numberOfLines={1}>{g.name}</Text>
                         <Text style={[styles.goalSub, g.saved < 0 && { color: C.danger }]}>
-                          {g.saved < 0 ? '−' : ''}RM{money(Math.abs(g.saved))} <Text style={{ color: C.faint }}>saved</Text>
+                          {g.saved < 0 ? '−' : ''}RM{money(Math.abs(g.saved))}{' '}
+                          <Text style={{ color: C.faint }}>saved</Text>
                         </Text>
                         <View style={{ marginTop: 10 }}>
                           <Bar pct={mp} color={g.color} />
