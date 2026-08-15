@@ -6,10 +6,10 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey } from '../lib/format';
-import { useStore, totalBudgeted, savingsForMonth, savedInMonth, totalLeftToSpend, categoriesOf, liveGoals, archivedGoals, goalsSavedTotal, goalsHeldTotal, goalsExcludedTotal } from '../../store';
+import { useStore, totalBudgeted, savingsForMonth, savedInMonth, totalLeftToSpend, categoriesOf, liveGoals, archivedGoals, goalsSavedTotal, goalsHeldTotal, goalsExcludedTotal, assetSplit } from '../../store';
 import { PressableScale, Card, GButton, EmptyState, SectionHeader, Bar, Text, HideToggle } from '../components/primitives';
 import { useAmount } from '../lib/privacy';
-import { SavingsTotalCard } from '../components/charts';
+import { SavingsTotalCard, SplitBar, toSlices } from '../components/charts';
 import { ContributeSheet } from '../sheets/ContributeSheet';
 
 function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openTxn, month, jump, onJumped, go, openAssets }: any) {
@@ -50,6 +50,12 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
   // the picture entirely.
   const leftNow = totalLeftToSpend(state);
   const computed = reachable + leftNow;
+  // Where that total actually sits. Memoised because it walks every transaction
+  // once per account, and this card re-renders on any edit anywhere.
+  const split = useMemo(
+    () => toSlices(assetSplit(state)),
+    [state.transactions, state.assetAccounts, state.assetCategories, state.assetRecords, state.goals, state.savings, state.incomeHistory, state.salaryPosted],
+  );
   const [contribId, setContribId] = useState<string | null>(null);
   const { spentByCat, uncatSpent, earnedByCat } = useMemo(() => {
     const map = new Map<string, number>();
@@ -142,6 +148,18 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
             </Text>
           </View>
         </View>
+
+        {/* The same breakdown the Assets screen leads with, from the same
+            selector — where this money physically sits, by category. Only worth
+            drawing once there are accounts to divide it between. */}
+        {state.assetAccounts.length > 0 ? (
+          <View style={{ marginTop: 14 }}>
+            <Text style={styles.savTotLabel}>WHERE IT SITS</Text>
+            <View style={{ marginTop: 2 }}>
+              <SplitBar slices={split} />
+            </View>
+          </View>
+        ) : null}
       </PressableScale>
 
       <View onLayout={(e) => { yRef.current.goals = e.nativeEvent.layout.y; }}>
@@ -169,7 +187,10 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
                     Still saved and still tracked, but left out of computed assets — you can't spend it yet.
                   </Text>
                 ) : null}
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 2, paddingHorizontal: 2 }}>
+                {/* A wrapping grid, not a sideways scroller: goals you have to
+                    swipe to reach are goals you stop looking at, and the whole
+                    point of the section is seeing them all at once. */}
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, paddingVertical: 2 }}>
                   {list.map((g) => {
                     const thisMo = savedInMonth(state, g.id, ym);
                     const mp = g.monthlyTarget > 0 ? (thisMo / g.monthlyTarget) * 100 : g.target > 0 ? (g.saved / g.target) * 100 : 0;
@@ -180,8 +201,9 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
                             <MaterialCommunityIcons name={g.icon as any} size={20} color={g.color} />
                           </View>
                           <View style={styles.flex} />
-                          {/* A lock on the card itself: the group heading is off
-                              screen once this row is scrolled sideways. */}
+                          {/* A lock on the card itself, not just the group
+                              heading: with several groups on screen the heading
+                              a card belongs to is easy to lose track of. */}
                           {g.excluded ? (
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: tint(C.warn, '1F'), borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3 }}>
                               <Ionicons name="lock-closed" size={10} color={C.warn} />
@@ -209,7 +231,7 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
                       </PressableScale>
                     );
                   })}
-                </ScrollView>
+                </View>
               </View>
             ),
           )}

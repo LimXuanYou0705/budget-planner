@@ -164,80 +164,117 @@ function TrendsChart({ data, selected, onSelect, colorFor }: { data: { key: numb
   );
 }
 
+// A stacked bar and its legend, with each slice's share of the whole.
+//
+// The percentages are of the BAR, not of some outer headline the caller happens
+// to be showing above it. A slice drawn as a third of the bar has to read as a
+// third; basing the width and the number on different totals is how a legend
+// ends up disagreeing with the picture right above it.
+//
+// Only positive slices are drawn — a negative one has no width — so a caller
+// with a figure that can go below zero reports that separately.
+export type Slice = { key: string; name: string; color: string; amount: number };
+
+// assetSplit() returns data; this puts a colour on the one entry that has no
+// category to take one from. Kept beside SplitBar so both callers dress the
+// residual identically.
+export const toSlices = (split: { byCat: { id: string; name: string; color: string; amount: number }[]; residual: number }): Slice[] => [
+  ...split.byCat.map((c) => ({ key: c.id, name: c.name, color: c.color, amount: c.amount })),
+  { key: 'residual', name: 'Not attributed', color: C.muted, amount: split.residual },
+];
+
+function SplitBar({ slices }: { slices: Slice[] }) {
+  const amt = useAmount();
+  const shown = slices.filter((s) => s.amount > 0);
+  if (shown.length === 0) return null;
+  const base = shown.reduce((a, s) => a + s.amount, 0);
+  // "<1%" rather than "0%": something drawn on the bar can't honestly be nothing
+  const pct = (v: number) => { const p = (v / base) * 100; return p < 1 ? '<1%' : `${Math.round(p)}%`; };
+  return (
+    <>
+      <View style={styles.savBar}>
+        {shown.map((s) => (<View key={s.key} style={{ flex: s.amount, backgroundColor: s.color }} />))}
+      </View>
+      <View style={styles.savLegend}>
+        {shown.map((s) => (
+          <View key={s.key} style={styles.savLegendItem}>
+            <View style={[styles.legendDot, { backgroundColor: s.color, marginRight: 0 }]} />
+            {/* The share stays readable when amounts are hidden — a proportion
+                gives nothing away, and the bar is showing it anyway. */}
+            <Text style={[styles.savLegendT, { flexShrink: 1 }]}>
+              {s.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{amt(s.amount)} · {pct(s.amount)}</Text>
+            </Text>
+          </View>
+        ))}
+      </View>
+    </>
+  );
+}
+
 function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, excludedTotal }: { goals: Goal[]; total: number; thisMonth: number; keepTotal?: number; committedTotal?: number; excludedTotal?: number }) {
   // amt() is money(), or dots when amounts are hidden — see lib/privacy. The bar
   // and its colours stay: proportions give nothing away on their own.
   const amt = useAmount();
-  const funded = goals.filter((g) => g.saved > 0);
+  // Two honest answers to "how much have I saved", and which one you want
+  // depends on why you're asking. Everything, including what's locked away, is
+  // what you have put by; without it is what you could actually reach. The card
+  // shows one at a time and says which — showing both at once is what made the
+  // headline and computed assets look like they disagreed.
+  const [withLocked, setWithLocked] = useState(true);
+  const locked = excludedTotal ?? 0;
+  const showLocked = locked > 0 && withLocked;
+  const shownTotal = showLocked ? total : total - locked;
+  const funded = goals.filter((g) => g.saved > 0 && (showLocked || !g.excluded));
   return (
     <Card style={{ marginBottom: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Text style={styles.savTotLabel}>TOTAL SAVED</Text>
         {thisMonth > 0 ? <Text style={styles.savTotDelta}>+RM{amt(thisMonth)} this month</Text> : null}
       </View>
-      <Text style={styles.savTotBig}>RM{amt(total)}</Text>
+      <Text style={styles.savTotBig}>RM{amt(shownTotal)}</Text>
       {/* The headline lumps everything together, so break out what's actually
           free, what's already promised to a bill, and what you can't reach. The
           three don't overlap, so they add back up to the figure above.
           Wraps rather than overflowing — two long figures side by side would run
           off the card, and these are the numbers most worth reading. */}
-      {committedTotal || excludedTotal ? (
+      {committedTotal || locked ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2, marginTop: 6 }}>
           <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.positive }}>RM{amt(keepTotal ?? 0)} to keep</Text>
           {committedTotal ? <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>RM{amt(committedTotal)} committed</Text> : null}
-          {excludedTotal ? (
+          {showLocked ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <Ionicons name="lock-closed" size={11} color={C.warn} />
-              <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.warn }}>RM{amt(excludedTotal)} locked</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.warn }}>RM{amt(locked)} locked</Text>
             </View>
           ) : null}
         </View>
       ) : null}
 
-      {/* Spells out the consequence in words. The figure above and the one on the
-          computed-assets card differ by exactly this, and a reader who hasn't
-          been told that will read it as the app contradicting itself. */}
-      {/* Keep this sentence short. Roughly 41 characters fit per line here, so
-          anything past ~82 spills onto a third line that holds two words — which
-          looks like a box with an empty line in it rather than wrapped text.
-          The rest of the explanation lives on the LOCKED group heading below, so
-          it doesn't need repeating.
-          includeFontPadding: false drops the space Android reserves above the
-          ascender and below the descender, which the background would otherwise
-          show as a rim of dead pixels. The flex sits on a wrapper View, never on
-          the Text: a Text that is itself a flex child is sized through Yoga's
-          grow/shrink pass and mis-measures when it contains nested Text. */}
-      {excludedTotal ? (
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: tint(C.warn, '14'), borderRadius: 12, paddingVertical: 9, paddingHorizontal: 10, marginTop: 10 }}>
-          <Ionicons name="information-circle-outline" size={15} color={C.warn} style={{ marginTop: 1 }} />
+      {/* The switch lives on the line that explains the difference, because
+          that line is the only reason anyone would want it. Tapping states what
+          it will do next, not what it just did. */}
+      {locked > 0 ? (
+        <Pressable
+          onPress={() => setWithLocked((v) => !v)}
+          style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: tint(C.warn, '14'), borderRadius: 12, paddingVertical: 9, paddingHorizontal: 10, marginTop: 10 }}
+        >
+          <Ionicons name={showLocked ? 'information-circle-outline' : 'lock-closed'} size={15} color={C.warn} style={{ marginTop: 1 }} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 12, fontWeight: '600', color: C.inkSoft, includeFontPadding: false }}>
-              Only <Text style={{ fontWeight: '800', color: C.ink }}>RM{amt(total - excludedTotal)}</Text> counts toward what you hold — the rest is locked.
+              {showLocked ? (
+                <>Only <Text style={{ fontWeight: '800', color: C.ink }}>RM{amt(total - locked)}</Text> counts toward what you hold.</>
+              ) : (
+                <><Text style={{ fontWeight: '800', color: C.ink }}>RM{amt(locked)}</Text> locked away is not shown.</>
+              )}
+            </Text>
+            <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.warn, marginTop: 3 }}>
+              {showLocked ? 'Tap to leave it out' : 'Tap to include it'}
             </Text>
           </View>
-        </View>
+        </Pressable>
       ) : null}
       {total > 0 ? (
-        <>
-          <View style={styles.savBar}>
-            {funded.map((g) => (<View key={g.id} style={{ flex: g.saved, backgroundColor: g.color }} />))}
-          </View>
-          <View style={styles.savLegend}>
-            {funded.map((g) => (
-              <View key={g.id} style={styles.savLegendItem}>
-                {/* marginRight: 0 — the row's own gap already spaces the dot, and
-                    legendDot's built-in margin was doubling it */}
-                <View style={[styles.legendDot, { backgroundColor: g.color, marginRight: 0 }]} />
-                {/* No numberOfLines and no shrink: the name and the figure are
-                    the point of the legend, so a long one wraps within the item
-                    rather than being cut off with an ellipsis. */}
-                <Text style={[styles.savLegendT, { flexShrink: 1 }]}>
-                  {g.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{amt(g.saved)}</Text>
-                </Text>
-              </View>
-            ))}
-          </View>
-        </>
+        <SplitBar slices={funded.map((g) => ({ key: g.id, name: g.name, color: g.color, amount: g.saved }))} />
       ) : (
         <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, marginTop: 6 }}>Tap a goal below and add savings to start your total.</Text>
       )}
@@ -245,4 +282,4 @@ function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, 
   );
 }
 
-export { Donut, TrendsChart, SavingsTotalCard };
+export { Donut, TrendsChart, SavingsTotalCard, SplitBar };

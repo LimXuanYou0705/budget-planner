@@ -224,7 +224,11 @@ const makeStyles = () => StyleSheet.create({
   fallbackTitle: { fontSize: 19, fontWeight: '800', color: C.ink, marginTop: 14 },
   fallbackSub: { fontSize: 14, color: C.muted, fontWeight: '500', textAlign: 'center', marginTop: 8, lineHeight: 21 },
   fallbackReset: { color: C.danger, fontWeight: '700', fontSize: 14 },
-  goalCard: { width: 158, backgroundColor: C.card, borderRadius: 20, padding: 16 },
+  // Two per row, wrapping. 48.5% twice leaves 3% between them, which is why the
+  // grid uses justifyContent: 'space-between' and no columnGap — a percentage
+  // width plus a pixel gap overflows on a narrow screen and drops to one card
+  // per row.
+  goalCard: { width: '48.5%', backgroundColor: C.card, borderRadius: 20, padding: 16 },
   goalIc: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   goalName: { fontSize: 14, fontWeight: '700', color: C.ink },
   goalSub: { fontSize: 12.5, color: C.ink, fontWeight: '700', marginTop: 3 },

@@ -6,9 +6,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { SHORT, monthKey, tick } from '../lib/format';
-import { useStore, sortedAssetRecords, latestAssetRecord, assetTotal, assetRecordForMonth, computedAssets, computedBalance } from '../../store';
+import { useStore, sortedAssetRecords, latestAssetRecord, assetTotal, assetRecordForMonth, computedAssets, computedBalance, assetSplit } from '../../store';
 import type { AssetRecord } from '../../store';
 import { Text, Card, GButton, EmptyState, PressableScale } from '../components/primitives';
+import { SplitBar, toSlices } from '../components/charts';
+import type { Slice } from '../components/charts';
 
 const dateLabel = (ts: number) => {
   const d = new Date(ts);
@@ -101,6 +103,11 @@ function ComputedView({ openAssetRecord, openTransactions }: { openAssetRecord: 
   const residual = headline - known;
   const untagged = state.transactions.filter((t) => !t.accountId).length;
 
+  // Deliberately ignores the chip filter below — this is the overview the filter
+  // narrows away from. assetSplit is shared with the Budget page so the two
+  // can't drift.
+  const slices: Slice[] = toSlices(assetSplit(state));
+
   const groups = state.assetCategories
     .filter((c) => !catFilter || c.id === catFilter)
     .map((cat) => ({ cat, rows: rows.filter((r) => r.account.categoryId === cat.id) }))
@@ -125,6 +132,25 @@ function ComputedView({ openAssetRecord, openTransactions }: { openAssetRecord: 
         <Text style={styles.statBig}>RM {money(headline)}</Text>
         <Text style={styles.statSub}>Money set aside in goals, plus this month's unspent income</Text>
       </LinearGradient>
+
+      <Card style={{ marginTop: 16 }}>
+        <Text style={styles.savTotLabel}>WHERE IT SITS</Text>
+        <View style={{ marginTop: 2 }}>
+          <SplitBar slices={slices} />
+        </View>
+        {slices.every((x) => x.amount <= 0) ? (
+          <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, marginTop: 6 }}>
+            Record what your accounts hold and tag a few transactions — the split appears here.
+          </Text>
+        ) : null}
+        {/* A negative slice can't be drawn, so it is named instead rather than
+            silently vanishing from a bar that claims to cover everything. */}
+        {residual < 0 ? (
+          <Text style={{ color: C.danger, fontWeight: '600', fontSize: 12, marginTop: 8, lineHeight: 17 }}>
+            Accounts hold RM{money(-residual)} more than the computed total — the bar shows them alone.
+          </Text>
+        ) : null}
+      </Card>
 
       {state.assetCategories.length > 1 ? (
         <View style={{ marginTop: 10 }}>

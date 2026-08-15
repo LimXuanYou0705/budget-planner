@@ -1029,6 +1029,29 @@ export const computedBalance = (s: State, accountId: string): { amount: number; 
   return { amount, since: anchor ? anchor.date : null };
 };
 
+// Computed assets split by WHERE the money sits, one entry per asset category
+// plus whatever can't be placed. Categories rather than accounts on purpose:
+// "62% in banks" is a shape you can act on, "11% in Maybank Savings" is
+// bookkeeping — the per-account figures live on the Assets screen.
+//
+// `residual` completes the picture: categories only cover money that has been
+// tagged and anchored, and a split that quietly omitted the rest would not add
+// up to the headline it sits under. It can be negative, when tagged balances
+// exceed the computed total.
+//
+// The colour is left to the caller — the store has no business knowing the
+// palette, and the residual has no category to take one from.
+export const assetSplit = (s: State) => {
+  const byCat = s.assetCategories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    color: c.color,
+    amount: s.assetAccounts.reduce((sum, a) => (a.categoryId === c.id ? sum + computedBalance(s, a.id).amount : sum), 0),
+  }));
+  const known = byCat.reduce((a, c) => a + c.amount, 0);
+  return { byCat, residual: computedAssets(s) - known };
+};
+
 // A month's income that hasn't been spent or set aside yet — the same figure Home
 // shows as "left to spend". Money still sitting in your accounts, so a record has
 // to count it or every reconciliation looks short by a month's float. Goes
