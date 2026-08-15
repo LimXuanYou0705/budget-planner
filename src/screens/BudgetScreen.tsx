@@ -3,16 +3,19 @@ import { View, ScrollView } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
+import { colors as C, gradient as G, shadow, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey } from '../lib/format';
 import { useStore, totalBudgeted, savingsForMonth, savedInMonth, totalLeftToSpend, categoriesOf, liveGoals, archivedGoals, goalsSavedTotal, goalsHeldTotal, goalsExcludedTotal } from '../../store';
-import { PressableScale, Card, GButton, EmptyState, SectionHeader, Bar, Text } from '../components/primitives';
+import { PressableScale, Card, GButton, EmptyState, SectionHeader, Bar, Text, HideToggle } from '../components/primitives';
+import { useAmount } from '../lib/privacy';
 import { SavingsTotalCard } from '../components/charts';
 import { ContributeSheet } from '../sheets/ContributeSheet';
 
 function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openTxn, month, jump, onJumped, go, openAssets }: any) {
   const { state } = useStore();
+  // amt() is money(), or dots when amounts are hidden — see lib/privacy
+  const amt = useAmount();
   const ym = month;
   const budgeted = totalBudgeted(state);
   const toAssign = state.income - budgeted;
@@ -90,7 +93,10 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
   return (
     <>
     <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-      <Text style={styles.pageTitle}>Plan your budget</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Text style={[styles.pageTitle, { flex: 1 }]}>Plan your budget</Text>
+        <HideToggle />
+      </View>
 
       <PressableScale onPress={openIncome} style={[styles.incomeCard, shadow.sm]}>
         <View style={styles.incomeIc}>
@@ -98,13 +104,13 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
         </View>
         <View style={styles.flex}>
           <Text style={styles.incomeLabel}>Monthly income</Text>
-          <Text style={styles.incomeValue}>{state.income > 0 ? `RM${money(state.income)}` : 'Tap to set'}</Text>
+          <Text style={styles.incomeValue}>{state.income > 0 ? `RM${amt(state.income)}` : 'Tap to set'}</Text>
         </View>
         <Ionicons name="chevron-forward" size={20} color={C.faint} />
       </PressableScale>
 
       <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.assign, shadow.md]}>
-        <Text style={styles.assignBig}>RM {money(Math.abs(toAssign))}</Text>
+        <Text style={styles.assignBig}>RM {amt(Math.abs(toAssign))}</Text>
         <Text style={[styles.assignLabel, { color: assignColor }]}>{assignLabel}</Text>
       </LinearGradient>
 
@@ -117,22 +123,22 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
           <Text style={[styles.savTotLabel, { flex: 1 }]}>COMPUTED ASSETS</Text>
           <Ionicons name="chevron-forward" size={16} color={C.faint} />
         </View>
-        <Text style={styles.savTotBig}>RM{money(computed)}</Text>
+        <Text style={styles.savTotBig}>RM{amt(computed)}</Text>
         <View style={{ flexDirection: 'row', marginTop: 12, gap: 10 }}>
           <View style={styles.flex}>
             <Text style={styles.incomeLabel}>Tracked in goals</Text>
-            <Text style={styles.tcAmt}>RM{money(reachable)}</Text>
+            <Text style={styles.tcAmt}>RM{amt(reachable)}</Text>
             {/* Without this the two cards look like they disagree. */}
             {excludedTotal > 0 ? (
               <Text style={{ color: C.warn, fontWeight: '700', fontSize: 11, marginTop: 2 }} numberOfLines={2}>
-                RM{money(excludedTotal)} locked, not included
+                RM{amt(excludedTotal)} locked, not included
               </Text>
             ) : null}
           </View>
           <View style={styles.flex}>
             <Text style={styles.incomeLabel}>Left to spend</Text>
             <Text style={[styles.tcAmt, leftNow < 0 && { color: C.danger }]}>
-              {leftNow < 0 ? '−' : ''}RM{money(Math.abs(leftNow))}
+              {leftNow < 0 ? '−' : ''}RM{amt(Math.abs(leftNow))}
             </Text>
           </View>
         </View>
@@ -191,14 +197,14 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
                           <Text style={{ fontSize: 11, fontWeight: '600', color: C.muted, marginTop: 2 }} numberOfLines={1}>{g.note}</Text>
                         ) : null}
                         <Text style={[styles.goalSub, g.saved < 0 && { color: C.danger }]}>
-                          {g.saved < 0 ? '−' : ''}RM{money(Math.abs(g.saved))}{' '}
+                          {g.saved < 0 ? '−' : ''}RM{amt(Math.abs(g.saved))}{' '}
                           <Text style={{ color: C.faint }}>saved</Text>
                         </Text>
                         <View style={{ marginTop: 10 }}>
                           <Bar pct={mp} color={g.color} />
                         </View>
                         <Text style={[styles.goalPct, { color: g.color }]} numberOfLines={1}>
-                          {g.monthlyTarget > 0 ? `RM${money(thisMo)} / ${money(g.monthlyTarget)}` : `+RM${money(thisMo)}`}
+                          {g.monthlyTarget > 0 ? `RM${amt(thisMo)} / ${amt(g.monthlyTarget)}` : `+RM${amt(thisMo)}`}
                         </Text>
                       </PressableScale>
                     );
@@ -232,12 +238,12 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
                 <View style={styles.catTop}>
                   <Text style={styles.catName}>{c.name}</Text>
                   <Text style={styles.catAmt}>
-                    RM{money(sp)}{!noBudget ? <Text style={styles.catAmtSub}> / {money(c.budget)}</Text> : null}
+                    RM{amt(sp)}{!noBudget ? <Text style={styles.catAmtSub}> / {amt(c.budget)}</Text> : null}
                   </Text>
                 </View>
                 <Bar pct={cp} color={barColor} />
                 <Text style={[styles.catFoot, over && { color: C.danger }, unbudgeted && { color: C.warn }]}>
-                  {noBudget ? (sp > 0 ? `RM${money(sp)} spent · no budget` : 'No budget set') : over ? `Over by RM${money(sp - c.budget)}` : `RM${money(c.budget - sp)} left`}
+                  {noBudget ? (sp > 0 ? `RM${amt(sp)} spent · no budget` : 'No budget set') : over ? `Over by RM${amt(sp - c.budget)}` : `RM${amt(c.budget - sp)} left`}
                 </Text>
               </View>
             </PressableScale>
@@ -265,7 +271,7 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
           <View style={styles.flex}>
             <View style={styles.catTop}>
               <Text style={styles.catName}>Uncategorized</Text>
-              <Text style={styles.catAmt}>RM{money(uncatSpent)}</Text>
+              <Text style={styles.catAmt}>RM{amt(uncatSpent)}</Text>
             </View>
             <Text style={styles.catFoot}>No budget — open a transaction to give it a category</Text>
           </View>
@@ -289,7 +295,7 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
               </View>
               <Text style={styles.rowName}>{c.name}</Text>
             </View>
-            <Text style={[styles.pillT, { color: C.positive }]}>+RM{money(earnedByCat.get(c.id) ?? 0)}</Text>
+            <Text style={[styles.pillT, { color: C.positive }]}>+RM{amt(earnedByCat.get(c.id) ?? 0)}</Text>
           </PressableScale>
         ))
       ) : (
@@ -319,7 +325,7 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, openT
                   <Text style={styles.recSub}>Day {r.dayOfMonth} · monthly</Text>
                 </View>
               </View>
-              <Text style={[styles.pillT, { color }]}>{r.type === 'income' ? '+' : '–'}RM{money(r.amount)}</Text>
+              <Text style={[styles.pillT, { color }]}>{r.type === 'income' ? '+' : '–'}RM{amt(r.amount)}</Text>
             </PressableScale>
           );
         })

@@ -3,9 +3,10 @@ import { View, Text as RNText, Pressable, Animated, Easing, StyleSheet } from 'r
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors as C, gradient as G, money, tint } from '../../theme';
+import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { fmtDate, tick } from '../lib/format';
+import { usePrivacy } from '../lib/privacy';
 import { byType, typeColor } from '../lib/txnType';
 import type { IconName } from '../lib/format';
 import type { Category, Txn, AssetAccount, Goal } from '../../store';
@@ -206,4 +207,20 @@ const TxnRow = memo(function TxnRow({ t, categories, showDate = true, accounts, 
   );
 });
 
-export { Text, PressableScale, FadeInUp, Bar, useCountUp, Card, GButton, EmptyState, SectionHeader, TxnRow };
+// The privacy switch, so Home and Budget offer the identical control rather
+// than each rolling its own.
+function HideToggle() {
+  const { hidden, toggle } = usePrivacy();
+  return (
+    <Pressable
+      onPress={() => { tick(); toggle(); }}
+      hitSlop={10}
+      accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'}
+      style={{ width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: C.card, ...shadow.sm }}
+    >
+      <Ionicons name={hidden ? 'eye-off-outline' : 'eye-outline'} size={19} color={hidden ? C.primary : C.muted} />
+    </Pressable>
+  );
+}
+
+export { Text, PressableScale, FadeInUp, Bar, useCountUp, Card, GButton, EmptyState, SectionHeader, TxnRow, HideToggle };

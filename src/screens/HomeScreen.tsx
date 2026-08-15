@@ -9,7 +9,8 @@ import { monthKey, greetNow, tick, SHORT } from '../lib/format';
 import type { IconName } from '../lib/format';
 import { useStore, standingIncomeFor, savingsForMonth, savingsFlowIn, goalByTxn } from '../../store';
 import type { Txn } from '../../store';
-import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, useCountUp, Text } from '../components/primitives';
+import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, useCountUp, Text, HideToggle } from '../components/primitives';
+import { useAmount } from '../lib/privacy';
 import { MonthBar } from '../components/inputs';
 import { TypeFilter, AccountFilter, matchesType, matchesAccount } from '../components/TxnFilters';
 import type { TxnFilter, AcctFilter } from '../components/TxnFilters';
@@ -17,6 +18,8 @@ import FlipCard from '../../FlipCard';
 
 function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn, month, setMonth, openAdd, openAssets, openTransactions }: any) {
   const { state } = useStore();
+  // amt() is money(), or dots when amounts are hidden — see lib/privacy
+  const amt = useAmount();
   const ym = month;
   // One pass over the selected month's transactions → running totals + per-category spend.
   // Recomputes only when the data it reads actually changes, not on every render.
@@ -121,11 +124,14 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
           </View>
           <Text style={styles.hTitle}>Your budget</Text>
         </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <HideToggle />
         <PressableScale onPress={openAssets} style={styles.avatar}>
           <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.avatarFill}>
             <Ionicons name="briefcase" size={18} color="#fff" />
           </LinearGradient>
         </PressableScale>
+        </View>
       </View>
 
       {/* month navigator — the hero and the records below both follow it */}
@@ -142,7 +148,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
               <Text style={styles.heroLabel}>Left to spend this month</Text>
               <Text style={styles.heroBig}>
                 <Text style={styles.heroCur}>RM </Text>
-                {money(Math.round(animLeft))}
+                {amt(Math.round(animLeft))}
               </Text>
               <View style={styles.heroTrack}>
                 <View style={[styles.heroFill, { width: (`${Math.max(2, Math.min(100, pct))}%` as any) }]} />
@@ -157,23 +163,23 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
               <View style={[styles.heroLegend, cells >= 4 ? { flexWrap: 'wrap', rowGap: 12 } : null]}>
                 <View style={legendCell(0)}>
                   <Text style={styles.heroStatL}>Spent</Text>
-                  <Text style={styles.heroStatV}>−RM{money(spent)}</Text>
+                  <Text style={styles.heroStatV}>−RM{amt(spent)}</Text>
                 </View>
                 {contributed > 0 ? (
                   <View style={legendCell(1)}>
                     <Text style={styles.heroStatL}>Saved</Text>
-                    <Text style={styles.heroStatV}>−RM{money(contributed)}</Text>
+                    <Text style={styles.heroStatV}>−RM{amt(contributed)}</Text>
                   </View>
                 ) : null}
                 {paidOut > 0 ? (
                   <View style={legendCell(2)}>
                     <Text style={styles.heroStatL}>From funds</Text>
-                    <Text style={styles.heroStatV}>+RM{money(paidOut)}</Text>
+                    <Text style={styles.heroStatV}>+RM{amt(paidOut)}</Text>
                   </View>
                 ) : null}
                 <View style={legendCell(3)}>
                   <Text style={styles.heroStatL}>Income</Text>
-                  <Text style={styles.heroStatV}>RM{money(moneyIn)}</Text>
+                  <Text style={styles.heroStatV}>RM{amt(moneyIn)}</Text>
                 </View>
               </View>
             </LinearGradient>
@@ -191,14 +197,14 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
                 <Text style={styles.heroLabel}>Total saved</Text>
                 <Text style={styles.heroBig}>
                   <Text style={styles.heroCur}>RM </Text>
-                  {money(totalSaved)}
+                  {amt(totalSaved)}
                 </Text>
                 {/* Two separate figures in a wrapping row, not one string: side
                     by side they collide once the amounts get long. */}
                 {sav > 0 || sink > 0 ? (
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 0 }}>
-                    <Text style={styles.heroWelcome}>RM{money(sav)} savings</Text>
-                    {sink > 0 ? <Text style={styles.heroWelcome}>RM{money(sink)} sinking funds</Text> : null}
+                    <Text style={styles.heroWelcome}>RM{amt(sav)} savings</Text>
+                    {sink > 0 ? <Text style={styles.heroWelcome}>RM{amt(sink)} sinking funds</Text> : null}
                   </View>
                 ) : (
                   <Text style={styles.heroWelcome}>Add a goal and start saving — your total shows here.</Text>
@@ -238,8 +244,8 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
       {listed.length > 0 ? (
         <>
           <View style={styles.daySummary}>
-            {monthIn > 0 ? <Text style={[styles.daySummaryAmt, { color: C.positive }]}>+RM{money(monthIn)}</Text> : null}
-            {monthOut > 0 ? <Text style={[styles.daySummaryAmt, { color: C.danger }]}>−RM{money(monthOut)}</Text> : null}
+            {monthIn > 0 ? <Text style={[styles.daySummaryAmt, { color: C.positive }]}>+RM{amt(monthIn)}</Text> : null}
+            {monthOut > 0 ? <Text style={[styles.daySummaryAmt, { color: C.danger }]}>−RM{amt(monthOut)}</Text> : null}
             <View style={styles.flex} />
             <Text style={styles.daySummaryCount}>{listed.length} record{listed.length === 1 ? '' : 's'}</Text>
             <Pressable onPress={toggleAll} hitSlop={10} style={{ marginLeft: 10 }}>

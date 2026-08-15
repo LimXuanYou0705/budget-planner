@@ -5,6 +5,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { Text, Card } from './primitives';
+import { useAmount } from '../lib/privacy';
 import type { Goal } from '../../store';
 
 function Donut({ data, size = 144, stroke = 22 }: { data: { color: string; amt: number }[]; size?: number; stroke?: number }) {
@@ -164,14 +165,17 @@ function TrendsChart({ data, selected, onSelect, colorFor }: { data: { key: numb
 }
 
 function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, excludedTotal }: { goals: Goal[]; total: number; thisMonth: number; keepTotal?: number; committedTotal?: number; excludedTotal?: number }) {
+  // amt() is money(), or dots when amounts are hidden — see lib/privacy. The bar
+  // and its colours stay: proportions give nothing away on their own.
+  const amt = useAmount();
   const funded = goals.filter((g) => g.saved > 0);
   return (
     <Card style={{ marginBottom: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Text style={styles.savTotLabel}>TOTAL SAVED</Text>
-        {thisMonth > 0 ? <Text style={styles.savTotDelta}>+RM{money(thisMonth)} this month</Text> : null}
+        {thisMonth > 0 ? <Text style={styles.savTotDelta}>+RM{amt(thisMonth)} this month</Text> : null}
       </View>
-      <Text style={styles.savTotBig}>RM{money(total)}</Text>
+      <Text style={styles.savTotBig}>RM{amt(total)}</Text>
       {/* The headline lumps everything together, so break out what's actually
           free, what's already promised to a bill, and what you can't reach. The
           three don't overlap, so they add back up to the figure above.
@@ -179,12 +183,12 @@ function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, 
           off the card, and these are the numbers most worth reading. */}
       {committedTotal || excludedTotal ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2, marginTop: 6 }}>
-          <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.positive }}>RM{money(keepTotal ?? 0)} to keep</Text>
-          {committedTotal ? <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>RM{money(committedTotal)} committed</Text> : null}
+          <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.positive }}>RM{amt(keepTotal ?? 0)} to keep</Text>
+          {committedTotal ? <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>RM{amt(committedTotal)} committed</Text> : null}
           {excludedTotal ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <Ionicons name="lock-closed" size={11} color={C.warn} />
-              <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.warn }}>RM{money(excludedTotal)} locked</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.warn }}>RM{amt(excludedTotal)} locked</Text>
             </View>
           ) : null}
         </View>
@@ -208,7 +212,7 @@ function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, 
           <Ionicons name="information-circle-outline" size={15} color={C.warn} style={{ marginTop: 1 }} />
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 12, fontWeight: '600', color: C.inkSoft, includeFontPadding: false }}>
-              Only <Text style={{ fontWeight: '800', color: C.ink }}>RM{money(total - excludedTotal)}</Text> counts toward what you hold — the rest is locked.
+              Only <Text style={{ fontWeight: '800', color: C.ink }}>RM{amt(total - excludedTotal)}</Text> counts toward what you hold — the rest is locked.
             </Text>
           </View>
         </View>
@@ -228,7 +232,7 @@ function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, 
                     the point of the legend, so a long one wraps within the item
                     rather than being cut off with an ellipsis. */}
                 <Text style={[styles.savLegendT, { flexShrink: 1 }]}>
-                  {g.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{money(g.saved)}</Text>
+                  {g.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{amt(g.saved)}</Text>
                 </Text>
               </View>
             ))}
