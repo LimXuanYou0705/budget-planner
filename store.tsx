@@ -163,6 +163,38 @@ export type AssetRecord = {
   balances: AssetBalance[];
 };
 
+// --- risk calculator ---
+// A self-contained sub-app for leveraged trading, deliberately wired to nothing
+// else in this file. A trading account is broker equity, not money you can
+// spend, so it is NOT an AssetAccount and never reaches computed assets, a goal
+// or a transaction — folding margin into the budget would overstate what you can
+// actually spend by the whole leveraged amount. It lives here only because this
+// is where saving to the device happens.
+
+// One trading account: a name, a note, and the equity backing every position in
+// it. Updated by hand, as often as the account moves.
+export type RiskAccount = {
+  id: string;
+  name: string;
+  note: string;
+  balance: number;   // sen
+  createdAt: number; // epoch ms
+};
+
+// One open position. Its margin is price × multiplier × quantity, computed by
+// positionMargin() on every read and never stored — a stored total would go
+// stale the moment any of the three was edited.
+export type RiskPosition = {
+  id: string;
+  accountId: string;  // RiskAccount.id
+  name: string;
+  price: number;      // sen per unit
+  multiplier: number; // contract size — 30 unless you change it
+  quantity: number;   // how many lots
+  note: string;
+  createdAt: number;  // epoch ms — shown on the record
+};
+
 // Income is dated history: each entry takes effect from its month and carries
 // forward until the next change. `income`/`grossSalary` mirror the latest entry
 // (your current income) for convenience; use incomeAt(state, month) for a
@@ -194,10 +226,12 @@ export type State = {
   assetCategories: AssetCategory[]; // groupings for the assets register
   assetAccounts: AssetAccount[];    // the individual places money sits
   assetRecords: AssetRecord[];      // dated snapshots of what you own
+  riskAccounts: RiskAccount[];      // trading accounts — risk calculator only
+  riskPositions: RiskPosition[];    // open positions; their margin is derived
 };
 
 // starts completely empty — you fill it with your own numbers
-const initialState: State = { income: 0, grossSalary: 0, incomeHistory: [], categories: [], transactions: [], goals: [], recurring: [], savings: [], sweepEnabled: true, sweepGoalId: null, sweptThrough: 0, salaryAccountId: null, salaryPosted: [], assetCategories: [], assetAccounts: [], assetRecords: [] };
+const initialState: State = { income: 0, grossSalary: 0, incomeHistory: [], categories: [], transactions: [], goals: [], recurring: [], savings: [], sweepEnabled: true, sweepGoalId: null, sweptThrough: 0, salaryAccountId: null, salaryPosted: [], assetCategories: [], assetAccounts: [], assetRecords: [], riskAccounts: [], riskPositions: [] };
 
 // monthKey: a single comparable integer per calendar month (year*12 + month).
 const mk = (ts: number) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
@@ -248,6 +282,12 @@ type Action =
   | { type: 'addAssetRecord'; record: AssetRecord }
   | { type: 'updateAssetRecord'; id: string; patch: Partial<AssetRecord> }
   | { type: 'deleteAssetRecord'; id: string }
+  | { type: 'addRiskAccount'; account: RiskAccount }
+  | { type: 'updateRiskAccount'; id: string; patch: Partial<RiskAccount> }
+  | { type: 'deleteRiskAccount'; id: string }
+  | { type: 'addRiskPosition'; position: RiskPosition }
+  | { type: 'updateRiskPosition'; id: string; patch: Partial<RiskPosition> }
+  | { type: 'deleteRiskPosition'; id: string }
   | { type: 'importState'; raw: any }
   | { type: 'reset' };
 
@@ -529,6 +569,34 @@ function reducer(state: State, action: Action): State {
       };
     case 'deleteAssetRecord':
       return { ...state, assetRecords: state.assetRecords.filter((r) => r.id !== action.id) };
+    // Risk calculator. Nothing in the budget references a risk row, which is
+    // why these cases can stay this plain — there is no total elsewhere to keep
+    // in step.
+    case 'addRiskAccount':
+      return { ...state, riskAccounts: [...state.riskAccounts, action.account] };
+    case 'updateRiskAccount':
+      return {
+        ...state,
+        riskAccounts: state.riskAccounts.map((a) => (a.id === action.id ? { ...a, ...action.patch } : a)),
+      };
+    case 'deleteRiskAccount':
+      // Its positions go too. A position is a claim against one account's
+      // equity and means nothing without it; left behind, it would be margin
+      // sitting in an account that no longer exists.
+      return {
+        ...state,
+        riskAccounts: state.riskAccounts.filter((a) => a.id !== action.id),
+        riskPositions: state.riskPositions.filter((p) => p.accountId !== action.id),
+      };
+    case 'addRiskPosition':
+      return { ...state, riskPositions: [action.position, ...state.riskPositions] };
+    case 'updateRiskPosition':
+      return {
+        ...state,
+        riskPositions: state.riskPositions.map((p) => (p.id === action.id ? { ...p, ...action.patch } : p)),
+      };
+    case 'deleteRiskPosition':
+      return { ...state, riskPositions: state.riskPositions.filter((p) => p.id !== action.id) };
     case 'importState':
       return loadState(action.raw);
     case 'reset':
@@ -726,6 +794,44 @@ function loadState(parsed: any): State {
     : [];
   const latest = incomeHistory.length ? incomeHistory[incomeHistory.length - 1] : null;
   const sweepGoalId = typeof parsed.sweepGoalId === 'string' && goalIds.has(parsed.sweepGoalId) ? parsed.sweepGoalId : null;
+  // Risk calculator — a whitelist rebuild like everything above, so a field left
+  // out here is dropped from every save on the next launch.
+  const riskAccounts: RiskAccount[] = Array.isArray(parsed.riskAccounts)
+    ? parsed.riskAccounts
+        .filter((a: any) => a && typeof a.id === 'string')
+        .map((a: any) => ({
+          id: a.id,
+          name: String(a.name ?? 'Account').slice(0, 40),
+          note: typeof a.note === 'string' ? a.note.slice(0, 120) : '',
+          balance: amt(a.balance),
+          createdAt: pastTs(a.createdAt, Date.now()),
+        }))
+    : [];
+  const riskAccIds = new Set(riskAccounts.map((a) => a.id));
+  // A count, not money — a contract size or a lot size. Bounded because all
+  // three are multiplied together: an unbounded pair could produce a margin past
+  // the largest integer JavaScript holds exactly, and every figure on the risk
+  // page derives from that one product.
+  const factor = (v: any, fallback: number) => {
+    const n = Number(v);
+    if (!isFinite(n) || n <= 0) return fallback;
+    return Math.min(Math.round(n * 10000) / 10000, 1000000);
+  };
+  const riskPositions: RiskPosition[] = Array.isArray(parsed.riskPositions)
+    ? parsed.riskPositions
+        // an orphan would sit in no account, so nothing would ever count it
+        .filter((p: any) => p && typeof p.id === 'string' && typeof p.accountId === 'string' && riskAccIds.has(p.accountId))
+        .map((p: any) => ({
+          id: p.id,
+          accountId: p.accountId,
+          name: String(p.name ?? 'Position').slice(0, 40),
+          price: amt(p.price),
+          multiplier: factor(p.multiplier, 30),
+          quantity: factor(p.quantity, 1),
+          note: typeof p.note === 'string' ? p.note.slice(0, 120) : '',
+          createdAt: pastTs(p.createdAt, Date.now()),
+        }))
+    : [];
   return {
     income: latest ? latest.income : amt(parsed.income),
     grossSalary: latest ? latest.grossSalary : amt(parsed.grossSalary),
@@ -746,6 +852,8 @@ function loadState(parsed: any): State {
     assetCategories,
     assetAccounts,
     assetRecords,
+    riskAccounts,
+    riskPositions,
   };
 }
 
@@ -1067,4 +1175,43 @@ export const leftToSpendIn = (s: State, month: number) => {
     else if (t.type === 'income') extra += t.amount;
   }
   return standingIncomeFor(s, month) + extra - spent - savingsForMonth(s, month);
+};
+
+// --- risk calculator ---
+// The same RM100m ceiling the amount fields enforce (MAX_RM in src/lib/format),
+// in sen. Repeated rather than imported: this file is deliberately standalone.
+const MAX_SEN = 100000000 * 100;
+
+// What a position ties up: price × contract size × lots. Derived on every read,
+// so correcting any one of the three moves every total immediately.
+//
+// The clamp is unreachable through the form, which refuses anything larger. It
+// is only here so a corrupt restore can't turn every figure on the page into a
+// number too big to add up.
+export const positionMargin = (p: RiskPosition) =>
+  Math.min(Math.round(p.price * p.multiplier * p.quantity), MAX_SEN);
+
+// An account's positions, newest first — the order the register lists them in.
+export const positionsIn = (s: State, accountId: string) =>
+  s.riskPositions.filter((p) => p.accountId === accountId).sort((a, b) => b.createdAt - a.createdAt);
+
+// The whole risk picture for one account, in one place, so the account picker
+// and the register can never disagree about whether you are over-committed.
+export const riskExposure = (s: State, accountId: string) => {
+  const acct = s.riskAccounts.find((a) => a.id === accountId);
+  const balance = acct ? acct.balance : 0;
+  let used = 0;
+  for (const p of s.riskPositions) if (p.accountId === accountId) used += positionMargin(p);
+  return {
+    balance,
+    used,
+    // what is left before the margin outgrows the account; negative once it has
+    free: balance - used,
+    // Share of the balance committed. With no balance there is no denominator,
+    // so this reports 0 rather than Infinity — `over` is what the warning reads.
+    pct: balance > 0 ? (used / balance) * 100 : 0,
+    // A comparison, never pct > 100: an account with no balance but open
+    // positions is as over-committed as it gets, and would score 0%.
+    over: used > balance,
+  };
 };

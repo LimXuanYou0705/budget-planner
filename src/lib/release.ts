@@ -3,7 +3,7 @@ import type { IconName } from './format';
 // Keep in step with `version` in package.json and app.json. Kept as a plain
 // constant rather than read from package.json so the release notes and the
 // version they describe can never drift apart.
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 
 export type ReleaseNote = { icon: IconName; title: string; body: string };
 export type Release = { version: string; notes: ReleaseNote[] };
@@ -12,6 +12,36 @@ export type Release = { version: string; notes: ReleaseNote[] };
 // entry — nobody wants a wall of history they've already read — while Profile →
 // What's new lists them all, so an older change is still findable later.
 export const RELEASES: Release[] = [
+  {
+    version: '1.3.0',
+    notes: [
+      {
+        icon: 'speedometer-outline',
+        title: 'Risk calculator',
+        body: 'A tool for leveraged trading, under Profile. Pick a trading account, log the lots you hold, and it works out the margin they tie up — price × multiplier × quantity, added up and shown against the balance behind them.',
+      },
+      {
+        icon: 'warning-outline',
+        title: 'It tells you when you are over',
+        body: 'The moment your open margin passes the account balance, the page turns red and says so plainly, with the amount you are over by. No reading a number and working out what it means.',
+      },
+      {
+        icon: 'pie-chart-outline',
+        title: 'See what each lot is costing you',
+        body: "Every position shows its own margin and its share of the total, with the working — price, multiplier and quantity — underneath, so a figure that looks wrong can be traced without opening the form.",
+      },
+      {
+        icon: 'lock-closed-outline',
+        title: 'Kept apart from your budget',
+        body: 'Trading accounts are not budget accounts. Nothing in the risk calculator reaches your goals, your transactions or what you have left to spend — margin is not money you can spend.',
+      },
+      {
+        icon: 'keypad-outline',
+        title: 'The keyboard stays down',
+        body: 'Typing a name, then entering an amount, used to bring the keyboard back over the form the moment you pressed = on the calculator. It now stays out of the way — on the date picker too.',
+      },
+    ],
+  },
   {
     version: '1.2.0',
     notes: [

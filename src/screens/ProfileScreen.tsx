@@ -18,7 +18,7 @@ import { ArchiveSheet } from '../sheets/ArchiveSheet';
 import { WhatsNewSheet } from '../sheets/WhatsNewSheet';
 import { APP_VERSION } from '../lib/release';
 
-function ProfileScreen({ openIncome, go, openAssets }: any) {
+function ProfileScreen({ openIncome, go, openAssets, openRisk }: any) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [histOpen, setHistOpen] = useState(false);
@@ -186,6 +186,22 @@ function ProfileScreen({ openIncome, go, openAssets }: any) {
         <Row icon="sparkles-outline" label="What's new" onPress={() => setWhatsNewOpen(true)} />
         <View style={styles.setDivider} />
         <Row icon="information-circle-outline" label="Budget Planner" value={`v${APP_VERSION}`} />
+      </Card>
+
+      {/* A sub-app, in its own card rather than in the list above, because it
+          shares nothing with the budget: its accounts are broker equity and its
+          figures never reach what you have left to spend. */}
+      <Card style={{ paddingVertical: 14, marginTop: 16 }}>
+        <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 6, marginLeft: 2, letterSpacing: 0.5 }}>TRADING</Text>
+        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18, marginLeft: 2, marginBottom: 4 }}>
+          Work out how much margin your open lots tie up, and whether it still fits the account behind them.
+        </Text>
+        <Row
+          icon="speedometer-outline"
+          label="Risk calculator"
+          value={state.riskAccounts.length ? `${state.riskAccounts.length} account${state.riskAccounts.length === 1 ? '' : 's'}` : 'Not set up'}
+          onPress={openRisk}
+        />
       </Card>
 
       {/* Income is posted as a real record on the 1st, so it can be seen, edited

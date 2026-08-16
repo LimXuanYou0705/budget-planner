@@ -17,6 +17,7 @@ import { AddScreen } from '../screens/AddScreen';
 import { TransactionsScreen } from '../screens/TransactionsScreen';
 import { AssetsScreen } from '../screens/AssetsScreen';
 import { AssetRecordScreen } from '../screens/AssetRecordScreen';
+import { RiskScreen } from '../screens/RiskScreen';
 import { TabBar } from './TabBar';
 import { IncomeSheet } from '../sheets/IncomeSheet';
 import { CategorySheet } from '../sheets/CategorySheet';
@@ -28,6 +29,9 @@ import { WhatsNewSheet } from '../sheets/WhatsNewSheet';
 import { APP_VERSION, WHATS_NEW_KEY } from '../lib/release';
 import { AssetCategorySheet } from '../sheets/AssetCategorySheet';
 import { AssetAccountSheet } from '../sheets/AssetAccountSheet';
+import { RiskAccountPickSheet } from '../sheets/RiskAccountPickSheet';
+import { RiskAccountSheet } from '../sheets/RiskAccountSheet';
+import { RiskPositionSheet } from '../sheets/RiskPositionSheet';
 
 function Root() {
   const { state, dispatch } = useStore();
@@ -69,6 +73,18 @@ function Root() {
     if (from !== 'add') setAddFrom(from); // pressing ＋ while already here keeps the original
     setTab('add');
   };
+  // Risk calculator — a sub-app, not a tab. You choose an account in a sheet
+  // first, then its register opens as an overlay screen: every figure on that
+  // page is relative to one account's balance, so there is nothing sensible to
+  // show before one is picked.
+  const [riskFrom, setRiskFrom] = useState('profile');
+  const [riskPick, setRiskPick] = useState(false);
+  const [riskAccountId, setRiskAccountId] = useState<string | null>(null);
+  const [riskAccSheet, setRiskAccSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
+  const [riskPosSheet, setRiskPosSheet] = useState<{ open: boolean; editId?: string; accountId?: string }>({ open: false });
+  const openRisk = (from = 'profile') => { setRiskFrom(from); setRiskPick(true); };
+  const enterRisk = (id: string) => { setRiskPick(false); setRiskAccountId(id); setTab('risk'); };
+
   const [txnsFrom, setTxnsFrom] = useState('home');
   // optional account to preselect in the list's filter: an id, or 'none' for
   // the untagged worklist. null leaves it showing everything.
@@ -113,18 +129,22 @@ function Root() {
       if (catSheet.open) { setCatSheet({ open: false }); return true; }
       if (assetAccSheet.open) { setAssetAccSheet({ open: false }); return true; }
       if (assetCatSheet.open) { setAssetCatSheet({ open: false }); return true; }
+      if (riskPosSheet.open) { setRiskPosSheet({ open: false }); return true; }
+      if (riskAccSheet.open) { setRiskAccSheet({ open: false }); return true; }
+      if (riskPick) { setRiskPick(false); return true; }
       if (incomeOpen) { setIncomeOpen(false); return true; }
       // overlay screens unwind to whatever opened them, not straight to Home
       if (tab === 'add') { setTab(addFrom); return true; }
       if (tab === 'assetRecord') { setTab('assets'); return true; }
       if (tab === 'assets') { setTab(assetsFrom); return true; }
+      if (tab === 'risk') { setTab(riskFrom); return true; }
       if (tab === 'transactions') { setTab(txnsFrom); return true; }
       if (tab !== 'home') { setTab('home'); return true; }
       return false;
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, incomeOpen, tab, assetsFrom, txnsFrom, addFrom]);
+  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, riskPosSheet.open, riskAccSheet.open, riskPick, incomeOpen, tab, assetsFrom, txnsFrom, addFrom, riskFrom]);
 
   // Auto-post recurring bills due this month (idempotent — guarded by lastPostedMonth).
   useEffect(() => {
@@ -285,7 +305,7 @@ function Root() {
             <InsightsScreen month={month} setMonth={setMonth} openTransactions={() => openTransactions('insights')} />
           </View>
           <View key="profile" style={styles.flex}>
-            <ProfileScreen openIncome={openIncome} go={setTab} openAssets={() => openAssets('profile')} />
+            <ProfileScreen openIncome={openIncome} go={setTab} openAssets={() => openAssets('profile')} openRisk={() => openRisk('profile')} />
           </View>
         </PagerView>
         {/* Backing out returns you where you came from; saving always lands on Home,
@@ -310,6 +330,17 @@ function Root() {
             <AssetRecordScreen go={setTab} recordId={assetRecordId} openAccount={openAssetAccount} />
           </View>
         )}
+        {tab === 'risk' && (
+          <View style={styles.overlay}>
+            <RiskScreen
+              accountId={riskAccountId}
+              back={() => setTab(riskFrom)}
+              switchAccount={() => setRiskPick(true)}
+              openAccount={(id: string) => setRiskAccSheet({ open: true, editId: id })}
+              openPosition={(id?: string) => setRiskPosSheet({ open: true, editId: id, accountId: riskAccountId ?? undefined })}
+            />
+          </View>
+        )}
       </View>
       <TabBar tab={tab} setTab={setTab} openAdd={openAdd} />
       <IncomeSheet visible={incomeOpen} onClose={() => setIncomeOpen(false)} />
@@ -319,6 +350,23 @@ function Root() {
       <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} openGoal={() => { setTxnId(null); openGoal(); }} openCategory={() => { setTxnId(null); openCategory(); }} />
       <AssetCategorySheet sheet={assetCatSheet} onClose={() => setAssetCatSheet({ open: false })} />
       <AssetAccountSheet sheet={assetAccSheet} onClose={() => setAssetAccSheet({ open: false })} />
+      {/* The picker closes before the editor opens rather than stacking on top
+          of it: two sheets deep, the drag-to-dismiss handle belongs to whichever
+          one you can't see. */}
+      <RiskAccountPickSheet
+        visible={riskPick}
+        onClose={() => setRiskPick(false)}
+        onPick={enterRisk}
+        onNew={() => { setRiskPick(false); setRiskAccSheet({ open: true }); }}
+      />
+      <RiskAccountSheet
+        sheet={riskAccSheet}
+        onClose={() => setRiskAccSheet({ open: false })}
+        // Creating one drops you straight into its register — you only ever make
+        // an account in order to use it. Saving an edit leaves you where you are.
+        onSaved={(id) => { if (!riskAccSheet.editId) enterRisk(id); }}
+      />
+      <RiskPositionSheet sheet={riskPosSheet} onClose={() => setRiskPosSheet({ open: false })} />
       <WhatsNewSheet visible={whatsNew} onClose={closeWhatsNew} />
       <WelcomeSheet visible={welcome} onClose={finishWelcome} onSetup={() => { finishWelcome(); openIncome(); }} />
     </View>
