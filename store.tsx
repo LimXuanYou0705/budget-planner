@@ -1081,6 +1081,86 @@ export const totalLeftToSpend = (s: State) => {
 // transactions are fully counted here, which is why tagging is optional.
 export const computedAssets = (s: State) => goalsSavedTotal(s) + totalLeftToSpend(s);
 
+// What that figure WOULD have said at each of a list of past moments.
+//
+// There is no stored history to read back: goalsSavedTotal reduces Goal.saved,
+// a running balance that keeps no record of what it used to be. So the series
+// is reconstructed by starting from today's figure and walking backwards,
+// undoing every event as it is passed.
+//
+// Only four kinds of event move it, and savings are not among them. With locked
+// money counted (the default — see src/lib/locked) every contribution adds to
+// the goals half exactly what it takes out of the left-to-spend half, so the two
+// cancel and what remains is money in minus money out. Leave locked money out
+// and only contributions into excluded goals survive that cancellation, because
+// those really do leave the total.
+//
+// Compared by DAY, never by timestamp. Every date the app writes is a noon day
+// marker, so a raw compare would put a point taken this morning a whole month's
+// salary below the headline sitting beside it on the same screen.
+//
+// `points` must be ascending; with today as the last one, the last value is
+// exactly what computedAssets (or goalsHeldTotal + totalLeftToSpend) reports.
+//
+// EDIT ALONGSIDE totalLeftToSpend: the month range below mirrors the one there,
+// and the standing-income terms only cancel while the two agree.
+export const assetSeries = (s: State, points: number[], withLocked: boolean): number[] => {
+  if (points.length === 0) return [];
+  const cur = mk(Date.now());
+  const base = (withLocked ? goalsHeldTotal(s) : goalsSavedTotal(s)) + totalLeftToSpend(s);
+  const day = points.map(startOfDay);
+  const contrib = points.map(() => 0);
+  // File an event against the LAST point that falls strictly before its day.
+  // Everything at or after that point is then a single backwards running sum.
+  const place = (ts: number, delta: number) => {
+    const d = startOfDay(ts);
+    let lo = 0;
+    let hi = day.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (day[mid] < d) lo = mid + 1; else hi = mid; }
+    if (lo > 0) contrib[lo - 1] += delta;
+  };
+  // `first` is seeded by EVERY transaction type, transfers and saves included,
+  // because that is how totalLeftToSpend decides where its range starts.
+  let first = Infinity;
+  for (const t of s.transactions) {
+    const m = mk(t.date);
+    if (m < first) first = m;
+    if (t.type === 'income') place(t.date, -t.amount);
+    else if (t.type === 'expense') place(t.date, t.amount);
+  }
+  const excluded = new Set(s.goals.filter((g) => g.excluded).map((g) => g.id));
+  for (const e of s.savings) {
+    if (e.month < first) first = e.month;
+    if (withLocked || !excluded.has(e.goalId)) continue;
+    // An imported entry whose date and month disagree is placed in the month its
+    // amount was actually counted in — that is the bucket left-to-spend used.
+    place(Math.min(e.date, monthEndTs(e.month)), e.amount);
+  }
+  if (!isFinite(first)) first = cur;
+  const posted = new Set(s.salaryPosted ?? []);
+  for (let m = Math.min(first, cur); m <= cur; m++) {
+    if (posted.has(m)) continue;
+    const inc = incomeAt(s, m).income;
+    // Pinned to the 1st, which is where a posted salary record is dated too, so
+    // the two ways a month's income can arrive land on the same day.
+    if (inc) place(monthStartTs(m), -inc);
+  }
+  const out = points.map(() => 0);
+  let run = 0;
+  for (let i = points.length - 1; i >= 0; i--) { run += contrib[i]; out[i] = base + run; }
+  return out;
+};
+
+// The earliest month the app has any activity in — where a reconstructed series
+// has to start. Before it, assetSeries reports 0 rather than a real past figure,
+// because totalLeftToSpend clamps its own range the same way.
+export const firstActivityMonth = (s: State) => {
+  let first = Infinity;
+  for (const t of s.transactions) { const m = mk(t.date); if (m < first) first = m; }
+  for (const e of s.savings) if (e.month < first) first = e.month;
+  return isFinite(first) ? first : mk(Date.now());
+};
+
 // The most recent record that actually holds a balance for this account, and
 // that balance. Records may deliberately omit accounts, so anchors differ per
 // account. null means the account has never been recorded — that is "unknown",

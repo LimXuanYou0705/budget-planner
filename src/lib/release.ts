@@ -36,6 +36,31 @@ export const RELEASES: Release[] = [
         body: 'Trading accounts are not budget accounts. Nothing in the risk calculator reaches your goals, your transactions or what you have left to spend — margin is not money you can spend.',
       },
       {
+        icon: 'calendar-outline',
+        title: 'A calendar on Home',
+        body: "Switch this month's records between the day list and a month grid. Each day is shaded by what you spent, so a heavy week stands out at a glance — tap one to open it.",
+      },
+      {
+        icon: 'analytics-outline',
+        title: 'Two new charts on Insights',
+        body: 'A line showing what you have moving across the period, with a dot for each asset record so you can see the gap between what the app worked out and what you actually held. Plus a cash-flow line whose slice follows the period — daily over a month, weekly over a quarter, monthly over a year.',
+      },
+      {
+        icon: 'sync-outline',
+        title: 'One answer for "total saved"',
+        body: 'Whether locked savings count is now an app-wide choice. Flip it on the Budget savings card and the back of the Home card and the new Insights chart both follow, instead of each quoting a different figure.',
+      },
+      {
+        icon: 'eye-off-outline',
+        title: 'Insights hides amounts too',
+        body: 'The privacy switch now reaches the Insights page — the charts, their axes and the totals above them. Shapes and proportions stay, so the page is still readable without showing the numbers.',
+      },
+      {
+        icon: 'phone-portrait-outline',
+        title: 'No more accidental tab swipes',
+        body: 'Pages no longer slide sideways to the next tab. Every screen is a tall scroll with horizontal strips inside it, and a thumb that drifted while scrolling kept throwing you onto Budget.',
+      },
+      {
         icon: 'keypad-outline',
         title: 'The keyboard stays down',
         body: 'Typing a name, then entering an amount, used to bring the keyboard back over the form the moment you pressed = on the calculator. It now stays out of the way — on the date picker too.',

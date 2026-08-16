@@ -11,7 +11,9 @@ import { useStore, standingIncomeFor, savingsForMonth, savingsFlowIn, goalByTxn 
 import type { Txn } from '../../store';
 import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, useCountUp, Text, HideToggle } from '../components/primitives';
 import { useAmount } from '../lib/privacy';
+import { useLocked } from '../lib/locked';
 import { MonthBar } from '../components/inputs';
+import { MonthCalendar } from '../components/MonthCalendar';
 import { TypeFilter, AccountFilter, matchesType, matchesAccount } from '../components/TxnFilters';
 import type { TxnFilter, AcctFilter } from '../components/TxnFilters';
 import FlipCard from '../../FlipCard';
@@ -20,6 +22,9 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
   const { state } = useStore();
   // amt() is money(), or dots when amounts are hidden — see lib/privacy
   const amt = useAmount();
+  // Whether "Total saved" counts money you can't reach. Shared with the Budget
+  // savings card, which is where the switch itself lives.
+  const { withLocked } = useLocked();
   const ym = month;
   // One pass over the selected month's transactions → running totals + per-category spend.
   // Recomputes only when the data it reads actually changes, not on every render.
@@ -92,6 +97,17 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
   };
   const allCollapsed = days.length > 0 && days.every((d) => collapsed.has(d.key));
   const toggleAll = () => { tick(); setCollapsed(allCollapsed ? new Set<string>() : new Set(days.map((d) => d.key))); };
+
+  // Two shapes of the same filtered month: the day list, or a grid. The month
+  // navigator and the filter chips above drive both, so switching can't change
+  // any figure — only how it is laid out.
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+  // Tapping a day in the grid hands you that day, open, with the rest folded
+  // away — the calendar picks, the list reads.
+  const openDay = (key: string) => {
+    setCollapsed(new Set(days.filter((d) => d.key !== key).map((d) => d.key)));
+    setView('list');
+  };
 
   const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dayLabel = (ts: number) => {
@@ -185,8 +201,13 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
             </LinearGradient>
           }
           back={(() => {
-            const totalSaved = state.goals.reduce((a: number, g: any) => a + g.saved, 0);
-            const sav = state.goals.filter((g: any) => g.kind === 'savings').reduce((a: number, g: any) => a + g.saved, 0);
+            // Follows the switch on the Budget savings card. Locked goals are
+            // dropped from the split as well as the headline, so the parts still
+            // add up to the figure above them.
+            const locked = state.goals.reduce((a: number, g: any) => a + (g.excluded ? g.saved : 0), 0);
+            const counted = withLocked ? state.goals : state.goals.filter((g: any) => !g.excluded);
+            const totalSaved = counted.reduce((a: number, g: any) => a + g.saved, 0);
+            const sav = counted.filter((g: any) => g.kind === 'savings').reduce((a: number, g: any) => a + g.saved, 0);
             const sink = totalSaved - sav;
             return (
               <LinearGradient colors={G.ink} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, shadow.lg, StyleSheet.absoluteFill]}>
@@ -209,6 +230,17 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
                 ) : (
                   <Text style={styles.heroWelcome}>Add a goal and start saving — your total shows here.</Text>
                 )}
+                {/* Says which of the two answers this is, so the figure never
+                    looks like it disagrees with the goals list underneath. The
+                    switch itself is on the Budget savings card. */}
+                {locked > 0 ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 }}>
+                    <Ionicons name="lock-closed" size={11} color="rgba(255,255,255,0.8)" />
+                    <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11.5, fontWeight: '700' }}>
+                      {withLocked ? `includes RM${amt(locked)} locked` : `RM${amt(locked)} locked left out`}
+                    </Text>
+                  </View>
+                ) : null}
                 <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '700', marginTop: 12 }}>Tap to flip back ↻</Text>
               </LinearGradient>
             );
@@ -248,16 +280,33 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
             {monthOut > 0 ? <Text style={[styles.daySummaryAmt, { color: C.danger }]}>−RM{amt(monthOut)}</Text> : null}
             <View style={styles.flex} />
             <Text style={styles.daySummaryCount}>{listed.length} record{listed.length === 1 ? '' : 's'}</Text>
-            <Pressable onPress={toggleAll} hitSlop={10} style={{ marginLeft: 10 }}>
-              <MaterialCommunityIcons
-                name={allCollapsed ? 'arrow-expand-vertical' : 'arrow-collapse-vertical'}
-                size={17}
-                color={C.primary}
-              />
+            {/* Collapse-all only means something against a list. */}
+            {view === 'list' ? (
+              <Pressable onPress={toggleAll} hitSlop={10} style={{ marginLeft: 10 }}>
+                <MaterialCommunityIcons
+                  name={allCollapsed ? 'arrow-expand-vertical' : 'arrow-collapse-vertical'}
+                  size={17}
+                  color={C.primary}
+                />
+              </Pressable>
+            ) : null}
+            {/* Shows what you'll get, not what you're in — same as the chevron
+                beside it. */}
+            <Pressable
+              onPress={() => { tick(); setView(view === 'list' ? 'calendar' : 'list'); }}
+              hitSlop={10}
+              style={{ marginLeft: 12 }}
+              accessibilityLabel={view === 'list' ? 'Calendar view' : 'List view'}
+            >
+              <Ionicons name={view === 'list' ? 'calendar-outline' : 'list-outline'} size={17} color={C.primary} />
             </Pressable>
           </View>
 
-          {days.map((g) => {
+          {view === 'calendar' ? (
+            <Card style={{ paddingHorizontal: 10, paddingVertical: 14 }}>
+              <MonthCalendar month={month} days={days} onPickDay={openDay} />
+            </Card>
+          ) : days.map((g) => {
             const open = !collapsed.has(g.key);
             const net = g.income - g.expense;
             const netColor = net > 0 ? C.positive : net < 0 ? C.inkSoft : C.muted;

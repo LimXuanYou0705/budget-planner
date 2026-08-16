@@ -3,13 +3,22 @@ import { View, ScrollView, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
+import { colors as C, gradient as G, shadow, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey, SHORT, MONTHS, tick } from '../lib/format';
-import { useStore, savingsForMonth, standingIncomeFor, goalByTxn } from '../../store';
+import {
+  useStore, savingsForMonth, standingIncomeFor, goalByTxn,
+  assetSeries, firstActivityMonth, goalsExcludedTotal, assetTotal, sortedAssetRecords, monthStartTs,
+} from '../../store';
 import type { Txn } from '../../store';
+import { useAmount } from '../lib/privacy';
+import { useLocked } from '../lib/locked';
+import { autoGrain, bucketsFor, bucketOf, grainAllowed, grainLabel, GRAINS } from '../lib/buckets';
+import type { Grain } from '../lib/buckets';
 import { Card, EmptyState, TxnRow, Text, PressableScale } from '../components/primitives';
 import { TrendsChart } from '../components/charts';
+import { LineChart } from '../components/LineChart';
+import type { LineSeries } from '../components/LineChart';
 import { MonthBar, DateField, SheetShell } from '../components/inputs';
 import { TypeFilter, matchesType } from '../components/TxnFilters';
 import type { TxnFilter } from '../components/TxnFilters';
@@ -81,6 +90,7 @@ type SeriesKey = (typeof SERIES)[number]['key'];
 // account: a contribution is an allocation, not money moving through an account.
 function TrendsCard({ month, setMonth, allowed, months }: any) {
   const { state } = useStore();
+  const amt = useAmount();
   const [view, setView] = useState<SeriesKey>('net');
 
   // All four series in one pass, so Net is guaranteed to be exactly the other
@@ -150,11 +160,11 @@ function TrendsCard({ month, setMonth, allowed, months }: any) {
             {label} · {months.length} month{months.length === 1 ? '' : 's'}
           </Text>
           <Text style={{ fontSize: 13, fontWeight: '800', color: colorFor(here) }}>
-            {here < 0 ? '−' : view === 'expense' ? '' : '+'}RM{money(Math.abs(here))} this month
+            {here < 0 ? '−' : view === 'expense' ? '' : '+'}RM{amt(Math.abs(here))} this month
           </Text>
         </View>
         <Text style={{ fontSize: 22, fontWeight: '800', color: total < 0 ? C.danger : C.ink, marginTop: 3, letterSpacing: -0.5 }}>
-          {total < 0 ? '−' : ''}RM{money(Math.abs(total))}{' '}
+          {total < 0 ? '−' : ''}RM{amt(Math.abs(total))}{' '}
           <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>over the period</Text>
         </Text>
         <TrendsChart data={data} selected={month} onSelect={setMonth} colorFor={colorFor} />
@@ -163,8 +173,184 @@ function TrendsCard({ month, setMonth, allowed, months }: any) {
   );
 }
 
+// How what you hold has moved across the period, reconstructed backwards from
+// today's figure by assetSeries — there is no stored history to read.
+//
+// Deliberately ignores the account-category filter: this is a whole-portfolio
+// figure, and narrowing it to one kind of account would not make it smaller, it
+// would make it wrong.
+function AssetsCard({ fromTs, toTs }: { fromTs: number; toTs: number }) {
+  const { state } = useStore();
+  const amt = useAmount();
+  const { withLocked } = useLocked();
+  const locked = goalsExcludedTotal(state);
+
+  const buckets = useMemo(() => {
+    // Before your first activity the reconstruction has nothing to work from and
+    // reports zero, so the line starts where the data does rather than falling
+    // off a cliff at the left edge.
+    const from = Math.max(fromTs, monthStartTs(firstActivityMonth(state)));
+    return from > toTs ? [] : bucketsFor(from, toTs, autoGrain(from, toTs));
+  }, [fromTs, toTs, state.transactions, state.savings]);
+
+  const values = useMemo(
+    () => assetSeries(state, buckets.map((b) => b.endTs), withLocked),
+    [state.transactions, state.savings, state.goals, state.incomeHistory, state.salaryPosted, buckets, withLocked],
+  );
+
+  // What the accounts actually held, where you wrote it down. The gap between a
+  // dot and the line is the reconciliation difference on that date.
+  const recorded = useMemo(() => {
+    const out: (number | null)[] = buckets.map(() => null);
+    let any = false;
+    // oldest first, so two records in one slice leave the later one showing
+    for (const r of [...sortedAssetRecords(state)].reverse()) {
+      const i = bucketOf(buckets, r.date);
+      if (i < 0) continue;
+      out[i] = assetTotal(r);
+      any = true;
+    }
+    return any ? out : null;
+  }, [state.assetRecords, buckets]);
+
+  const series: LineSeries[] = [
+    { key: 'computed', name: 'Worked out', color: C.primary, values, fill: true },
+    ...(recorded ? [{ key: 'recorded', name: 'Recorded', color: C.warn, values: recorded, line: false, dots: true }] : []),
+  ];
+
+  const first = values.length ? values[0] : 0;
+  const last = values.length ? values[values.length - 1] : 0;
+  const delta = last - first;
+
+  return (
+    <Card style={{ marginTop: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.cardTitle, { marginBottom: 2 }]}>What you have</Text>
+          <Text style={{ fontSize: 11.5, fontWeight: '600', color: C.muted }}>
+            Money set aside plus unspent income · every account
+          </Text>
+        </View>
+        {values.length > 1 ? (
+          <Text style={{ fontSize: 13, fontWeight: '800', color: delta < 0 ? C.danger : C.positive }}>
+            {delta < 0 ? '−' : '+'}RM{amt(Math.abs(delta))}
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={{ marginTop: 10 }}>
+        <LineChart series={series} labels={buckets.map((b) => b.label)} height={140} />
+      </View>
+
+      {locked > 0 ? (
+        <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.warn, marginTop: 8 }}>
+          {withLocked ? `Includes RM${amt(locked)} locked away.` : `RM${amt(locked)} locked away is left out.`}
+        </Text>
+      ) : null}
+      {/* A goal's "Saved so far" is a typed-in balance with no date, so the app
+          cannot know when it arrived and treats it as always having been there.
+          Worth saying, because it lifts the whole line rather than stepping it. */}
+      <Text style={{ fontSize: 11, fontWeight: '600', color: C.faint, marginTop: 6, lineHeight: 16 }}>
+        Worked out backwards from today. A balance you typed into a goal by hand counts from the start of the line, not from the day you typed it.
+      </Text>
+    </Card>
+  );
+}
+
+// The rhythm inside the period, at whatever slice the period deserves. The
+// Trends card above scores whole months and lets you jump to one; this one is
+// about shape — which weeks ran hot, whether income arrives before or after the
+// spending it has to cover.
+function CashFlowCard({ fromTs, toTs, allowed, grain, setGrain }: any) {
+  const { state } = useStore();
+  const amt = useAmount();
+  const auto = autoGrain(fromTs, toTs);
+  const used: Grain = grain && grainAllowed(fromTs, toTs, grain) ? grain : auto;
+
+  const buckets = useMemo(() => bucketsFor(fromTs, toTs, used), [fromTs, toTs, used]);
+
+  const { income, expense } = useMemo(() => {
+    const income = buckets.map(() => 0);
+    const expense = buckets.map(() => 0);
+    for (const t of state.transactions) {
+      // transfers and saves move your own money — neither is earning or spending
+      if (t.type !== 'income' && t.type !== 'expense') continue;
+      if (allowed && !(t.accountId && allowed.has(t.accountId))) continue;
+      const i = bucketOf(buckets, t.date);
+      if (i < 0) continue;
+      if (t.type === 'income') income[i] += t.amount;
+      else expense[i] += t.amount;
+    }
+    // A month whose salary is not yet a record contributes the standing figure
+    // instead, dated the 1st — the same day the record would carry. It belongs
+    // to no account, so it drops out the moment you filter by one.
+    if (!allowed && buckets.length) {
+      const a = monthKey(buckets[0].startTs);
+      const b = monthKey(buckets[buckets.length - 1].endTs);
+      for (let m = a; m <= b; m++) {
+        const inc = standingIncomeFor(state, m);
+        if (!inc) continue;
+        const i = bucketOf(buckets, monthStartTs(m));
+        if (i >= 0) income[i] += inc;
+      }
+    }
+    return { income, expense };
+  }, [state.transactions, state.incomeHistory, state.salaryPosted, buckets, allowed]);
+
+  const inTotal = income.reduce((a, v) => a + v, 0);
+  const outTotal = expense.reduce((a, v) => a + v, 0);
+  const net = inTotal - outTotal;
+
+  const series: LineSeries[] = [
+    { key: 'in', name: 'Money in', color: C.positive, values: income, fill: true },
+    { key: 'out', name: 'Money out', color: C.danger, values: expense },
+  ];
+
+  return (
+    <Card style={{ marginTop: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.cardTitle, { marginBottom: 2 }]}>Cash flow · {grainLabel(used)}</Text>
+          <Text style={{ fontSize: 11.5, fontWeight: '600', color: C.muted }}>
+            +RM{amt(inTotal)} in · −RM{amt(outTotal)} out
+          </Text>
+        </View>
+        <Text style={{ fontSize: 13, fontWeight: '800', color: net < 0 ? C.danger : C.positive }}>
+          {net < 0 ? '−' : '+'}RM{amt(Math.abs(net))}
+        </Text>
+      </View>
+
+      {/* Only the slices that would still be readable. Tapping the one already
+          in use hands control back to the automatic choice. */}
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
+        {GRAINS.map((g) => {
+          const ok = grainAllowed(fromTs, toTs, g.key);
+          const on = used === g.key;
+          return (
+            <Pressable
+              key={g.key}
+              disabled={!ok}
+              onPress={() => { tick(); setGrain(grain === g.key ? null : g.key); }}
+              style={[styles.filterChip, on && styles.filterChipOn, !ok && { opacity: 0.35 }]}
+            >
+              <Text style={[styles.filterChipT, on && { color: C.primary }]}>{g.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <View style={{ marginTop: 12 }}>
+        <LineChart series={series} labels={buckets.map((b) => b.label)} height={140} />
+      </View>
+    </Card>
+  );
+}
+
 function InsightsScreen({ month, setMonth, openTransactions }: any) {
   const { state } = useStore();
+  // Insights was the one page the hide-amounts switch never reached, and the
+  // charts below carry the most shoulder-surfable figures in the app.
+  const amt = useAmount();
   // txnId -> the goal it belongs to, so a 'save' or a fund payment can say
   // which one on its row. Built once for the list, not per row.
   const goalOf = useMemo(() => goalByTxn(state), [state.savings, state.goals]);
@@ -183,12 +369,19 @@ function InsightsScreen({ month, setMonth, openTransactions }: any) {
   // empty the chart the moment you picked Income, which reads as broken rather
   // than as a filter.
   const [listFilter, setListFilter] = useState<TxnFilter>('all');
+  // How finely the cash-flow chart slices the period. null = follow the span.
+  const [grain, setGrain] = useState<Grain | null>(null);
 
   const earliest = useMemo(() => {
     if (state.transactions.length === 0) return monthKey(Date.now());
     return Math.min(...state.transactions.map((t) => monthKey(t.date)));
   }, [state.transactions]);
   const { fromTs, toTs } = boundsFor(range, month, earliest, customFrom, customTo);
+  // The charts stop at today. Most periods resolve to the END of a month, so
+  // without this a line drawn in mid-August would run on to the 31st across days
+  // that have not happened — reading as a collapse in spending rather than as
+  // days with nothing in them yet.
+  const chartTo = Math.min(toTs, endOfDay(Date.now()));
   const months = useMemo(() => {
     const a = monthKey(fromTs);
     const b = monthKey(toTs);
@@ -341,11 +534,17 @@ function InsightsScreen({ month, setMonth, openTransactions }: any) {
         <>
           <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.stat, shadow.md]}>
             <Text style={styles.statLabel}>Spent · {rangeLabel(range, fromTs, toTs)}{acctCatName ? ` · ${acctCatName}` : ''}</Text>
-            <Text style={styles.statBig}>RM {money(spent)}</Text>
+            <Text style={styles.statBig}>RM {amt(spent)}</Text>
             <Text style={styles.statSub}>across {mTxns.length} transaction{mTxns.length === 1 ? '' : 's'}</Text>
           </LinearGradient>
 
+          {/* Zooming in: what you have overall, then how each month scored,
+              then the rhythm inside the period, then where it went. */}
+          <AssetsCard fromTs={fromTs} toTs={chartTo} />
+
           <TrendsCard month={month} setMonth={setMonth} allowed={allowed} months={months} />
+
+          <CashFlowCard fromTs={fromTs} toTs={chartTo} allowed={allowed} grain={grain} setGrain={setGrain} />
 
           {byCat.length ? (
             <Card style={{ marginTop: 16 }}>
@@ -354,7 +553,7 @@ function InsightsScreen({ month, setMonth, openTransactions }: any) {
                 <DonutChart
                   data={byCat.map((b) => ({ key: b.name, label: b.name, color: b.color, amount: b.amt }))}
                   size={210}
-                  format={(n) => `RM${money(n)}`}
+                  format={(n) => `RM${amt(n)}`}
                   centerLabel="Spent"
                   inkColor={C.ink}
                   mutedColor={C.muted}
@@ -375,7 +574,7 @@ function InsightsScreen({ month, setMonth, openTransactions }: any) {
                       >
                         <View style={[styles.legendDot, { backgroundColor: b.color }]} />
                         <Text style={[styles.legendName, on && { color: C.primary, fontWeight: '800' }]} numberOfLines={1}>{b.name}</Text>
-                        <Text style={styles.legendAmt}>RM{money(b.amt)}</Text>
+                        <Text style={styles.legendAmt}>RM{amt(b.amt)}</Text>
                       </Pressable>
                     );
                   })}

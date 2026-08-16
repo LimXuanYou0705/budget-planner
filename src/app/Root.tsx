@@ -260,7 +260,8 @@ function Root() {
     dispatch({ type: 'applySweep', entries, txns, newGoal, sweptThrough: cur - 1 });
   }, [state.sweepEnabled, state.sweptThrough, state.transactions, state.savings, state.incomeHistory, state.salaryPosted, state.salaryAccountId]);
 
-  // Draggable pager — keep it in sync when the tab changes via the bar or FAB.
+  // The pager is driven by the tab bar and the FAB only — see scrollEnabled
+  // below. This keeps it in step with whatever set `tab`.
   const pagerRef = useRef<any>(null);
   useEffect(() => {
     const idx = TABS.indexOf(tab);
@@ -281,6 +282,12 @@ function Root() {
           ref={pagerRef}
           style={styles.flex}
           initialPage={Math.max(0, TABS.indexOf(tab))}
+          // Tap to change tab, never swipe. Every screen here is a long vertical
+          // scroll with horizontal strips inside it — the quick actions, the
+          // filter chips — so a thumb that drifts sideways while scrolling kept
+          // throwing you onto the next tab. setPage still works, so the tab bar
+          // and the FAB are unaffected and keep their slide animation.
+          scrollEnabled={false}
           onPageSelected={(e) => setTab(TABS[e.nativeEvent.position])}
         >
           <View key="home" style={styles.flex}>

@@ -15,6 +15,7 @@ import { styles, ensureScheme, ThemeCtx } from './src/theme/styles';
 import type { ThemeMode } from './src/theme/styles';
 import { Root } from './src/app/Root';
 import { PrivacyProvider } from './src/lib/privacy';
+import { LockedProvider } from './src/lib/locked';
 import { ErrorBoundary } from './src/app/ErrorBoundary';
 
 export default function App() {
@@ -44,8 +45,10 @@ export default function App() {
         <ErrorBoundary>
           <StoreProvider>
             <PrivacyProvider>
-              {/* key remounts the tree so every screen re-skins instantly on theme change */}
-              <Root key={scheme} />
+              <LockedProvider>
+                {/* key remounts the tree so every screen re-skins instantly on theme change */}
+                <Root key={scheme} />
+              </LockedProvider>
             </PrivacyProvider>
           </StoreProvider>
         </ErrorBoundary>

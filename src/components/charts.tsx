@@ -5,7 +5,8 @@ import Svg, { Circle } from 'react-native-svg';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { Text, Card } from './primitives';
-import { useAmount } from '../lib/privacy';
+import { useAmount, usePrivacy } from '../lib/privacy';
+import { useLocked } from '../lib/locked';
 import type { Goal } from '../../store';
 
 function Donut({ data, size = 144, stroke = 22 }: { data: { color: string; amt: number }[]; size?: number; stroke?: number }) {
@@ -45,7 +46,7 @@ function Donut({ data, size = 144, stroke = 22 }: { data: { color: string; amt: 
 
 // Short money for an axis tick: RM1.2k rather than RM1,234.00, which would be
 // wider than the plot it labels.
-const axisLabel = (sen: number) => {
+export const axisLabel = (sen: number) => {
   const rm = sen / 100;
   const a = Math.abs(rm);
   const n = a >= 1000 ? `${(a / 1000).toFixed(a >= 10000 ? 0 : 1)}k` : String(Math.round(a));
@@ -75,6 +76,39 @@ export function barScale(values: number[], H: number) {
   };
 }
 
+// The same job for a LINE, where the rules are different. A bar is a distance
+// from zero, so barScale must keep zero in view. A line is a path, and what it
+// has to show is movement — a net-worth line living between RM40k and RM50k
+// would render as a flat stripe at the top of a zero-based box, which is exactly
+// the shape that hides the thing you opened the chart to see.
+//
+// So the domain fits the data, with a little padding, and zero is included only
+// when the values actually reach it. `zero` is null when the line never crosses
+// it, telling the caller not to draw a baseline that isn't there.
+//
+// Degenerate input is handled the way barScale handles it: a flat series gets a
+// span rather than dividing by zero, and lands mid-box instead of on an edge.
+export function fitScale(values: number[], H: number) {
+  const has = values.length > 0;
+  let hi = has ? Math.max(...values) : 0;
+  let lo = has ? Math.min(...values) : 0;
+  if (hi === lo) { hi += 50; lo -= 50; } // a flat line belongs in the middle, not on the floor
+  const pad = (hi - lo) * 0.08;
+  hi += pad;
+  lo -= pad;
+  const span = Math.max(1, hi - lo);
+  return {
+    hi,
+    lo,
+    span,
+    // px from the top of the box for a value
+    y: (v: number) => ((hi - v) / span) * H,
+    // null when the data never reaches zero — no baseline to draw
+    zero: lo <= 0 && hi >= 0 ? (hi / span) * H : null,
+    ticks: [hi, lo + span / 2, lo],
+  };
+}
+
 // A month-by-month bar chart with a value axis. Handles negatives, because a Net
 // month can legitimately be below zero — bars then hang beneath the zero line
 // rather than being clamped flat, which would hide the very months worth seeing.
@@ -84,6 +118,9 @@ export function barScale(values: number[], H: number) {
 function TrendsChart({ data, selected, onSelect, colorFor }: { data: { key: number; label: string; total: number }[]; selected: number; onSelect: (k: number) => void; colorFor: (v: number) => string }) {
   const H = 124;
   const AXIS = 48;
+  // The bars and the axis sit beside the new line charts, which mask; leaving
+  // this one legible would make the hide-amounts switch look broken.
+  const { hidden } = usePrivacy();
   const [held, setHeld] = useState<number | null>(null);
   const { zero, px, ticks, lo } = barScale(data.map((d) => d.total), H);
   const heldItem = held != null ? data.find((d) => d.key === held) ?? null : null;
@@ -95,7 +132,7 @@ function TrendsChart({ data, selected, onSelect, colorFor }: { data: { key: numb
       <View style={{ height: 20, justifyContent: 'center' }}>
         {heldItem ? (
           <Text style={{ fontSize: 12.5, fontWeight: '800', color: colorFor(heldItem.total), textAlign: 'right' }}>
-            {heldItem.label} · {heldItem.total < 0 ? '−' : ''}RM{money(Math.abs(heldItem.total))}
+            {heldItem.label} · {heldItem.total < 0 ? '−' : ''}RM{hidden ? '••••' : money(Math.abs(heldItem.total))}
           </Text>
         ) : (
           <Text style={{ fontSize: 11, fontWeight: '600', color: C.faint, textAlign: 'right' }}>Tap a bar to jump · hold to read</Text>
@@ -106,7 +143,7 @@ function TrendsChart({ data, selected, onSelect, colorFor }: { data: { key: numb
         <View style={{ width: AXIS, height: H + 12, marginTop: -6, justifyContent: 'space-between' }}>
           {ticks.map((t, i) => (
             <Text key={i} style={{ fontSize: 9.5, fontWeight: '700', color: C.faint, textAlign: 'right', paddingRight: 6 }} numberOfLines={1}>
-              {axisLabel(t)}
+              {hidden ? '••' : axisLabel(t)}
             </Text>
           ))}
         </View>
@@ -220,7 +257,10 @@ function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, 
   // what you have put by; without it is what you could actually reach. The card
   // shows one at a time and says which — showing both at once is what made the
   // headline and computed assets look like they disagreed.
-  const [withLocked, setWithLocked] = useState(true);
+  //
+  // The choice is app-wide, not this card's own: the back of the Home hero
+  // quotes the same total, and it has to be the same number.
+  const { withLocked, toggle } = useLocked();
   const locked = excludedTotal ?? 0;
   const showLocked = locked > 0 && withLocked;
   const shownTotal = showLocked ? total : total - locked;
@@ -255,7 +295,7 @@ function SavingsTotalCard({ goals, total, thisMonth, keepTotal, committedTotal, 
           it will do next, not what it just did. */}
       {locked > 0 ? (
         <Pressable
-          onPress={() => setWithLocked((v) => !v)}
+          onPress={toggle}
           style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: tint(C.warn, '14'), borderRadius: 12, paddingVertical: 9, paddingHorizontal: 10, marginTop: 10 }}
         >
           <Ionicons name={showLocked ? 'information-circle-outline' : 'lock-closed'} size={15} color={C.warn} style={{ marginTop: 1 }} />
