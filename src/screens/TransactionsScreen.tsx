@@ -5,6 +5,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, money } from '../../theme';
 import { styles } from '../theme/styles';
 import { SHORT, tick } from '../lib/format';
+import { useKeepScroll } from '../lib/keepScroll';
 import { useStore, goalByTxn } from '../../store';
 import type { Txn } from '../../store';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
@@ -14,6 +15,9 @@ import type { TxnFilter, AcctFilter } from '../components/TxnFilters';
 import { useDialog } from '../components/Dialog';
 
 function TransactionsScreen({ back, openTxn, initialAccount }: any) {
+  // Unmounted the moment you back out, so its position has to be remembered
+  // somewhere that outlives it.
+  const keep = useKeepScroll('transactions');
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [query, setQuery] = useState('');
@@ -187,11 +191,15 @@ function TransactionsScreen({ back, openTxn, initialAccount }: any) {
             <Text style={styles.subHint}>No matching transactions.</Text>
           ) : (
             <FlatList
+              // keep supplies ref/onScroll/onContentSizeChange AND
+              // initialNumToRender: a virtualised list has to render enough rows
+              // for the saved offset to exist before it can scroll back to it.
+              {...keep.bind}
+              initialNumToRender={keep.initialNumToRender}
               data={days}
               keyExtractor={(d) => d.key}
               contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 130 }}
               showsVerticalScrollIndicator={false}
-              initialNumToRender={8}
               maxToRenderPerBatch={8}
               windowSize={11}
               removeClippedSubviews={Platform.OS === 'android'}

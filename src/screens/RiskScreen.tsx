@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, tint, PALETTE } from '../../theme';
 import { styles } from '../theme/styles';
 import { SHORT } from '../lib/format';
+import { useKeepScroll } from '../lib/keepScroll';
 import { fmtCount, pctLabel } from '../lib/risk';
 import { useAmount } from '../lib/privacy';
 import { useStore, positionsIn, positionMargin, riskExposure } from '../../store';
@@ -86,6 +87,9 @@ function RiskScreen({
 }) {
   const { state } = useStore();
   const amt = useAmount();
+  // Above the early return below — a hook cannot be called conditionally. Keyed
+  // per account, since each has a register of its own length.
+  const keep = useKeepScroll('risk:' + (accountId ?? ''));
   const account = accountId ? state.riskAccounts.find((a) => a.id === accountId) ?? null : null;
 
   // Deleting the account you were looking at is a normal thing to do from the
@@ -145,7 +149,7 @@ function RiskScreen({
         </View>
       </View>
 
-      <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView {...keep.bind} style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <LinearGradient
           colors={over ? DANGER_GRAD : G.primary}
           start={{ x: 0, y: 0 }}
@@ -159,6 +163,16 @@ function RiskScreen({
               ? `${Math.round(pct)}% of your RM${amt(balance)} balance`
               : 'No balance set on this account yet'}
           </Text>
+          {/* The same white-on-gradient track Home uses for its month. Clamped
+              at full: past the balance the bar has nowhere further to go, and
+              the card has already turned red to say so. Only drawn when there is
+              a balance — with none there is no denominator, so a bar would be
+              showing a share of nothing. */}
+          {balance > 0 ? (
+            <View style={[styles.heroTrack, { marginTop: 14, marginBottom: 0 }]}>
+              <View style={[styles.heroFill, { width: (`${Math.max(2, Math.min(100, pct))}%` as any) }]} />
+            </View>
+          ) : null}
           {/* The headroom, in the same breath as the total — it is the number
               that decides whether another lot is affordable. */}
           {balance > 0 || used > 0 ? (

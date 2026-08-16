@@ -38,7 +38,7 @@ export const RELEASES: Release[] = [
       {
         icon: 'calendar-outline',
         title: 'A calendar on Home',
-        body: "Switch this month's records between the day list and a month grid. Each day is shaded by what you spent, so a heavy week stands out at a glance — tap one to open it.",
+        body: "Switch this month's records between the day list and a month grid. Each day carries how it went — the net on All, or just the kind you filtered to — shaded so a heavy week stands out at a glance. Tap a day to open it.",
       },
       {
         icon: 'analytics-outline',

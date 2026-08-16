@@ -9,7 +9,7 @@ import { monthKey, greetNow, tick, SHORT } from '../lib/format';
 import type { IconName } from '../lib/format';
 import { useStore, standingIncomeFor, savingsForMonth, savingsFlowIn, goalByTxn } from '../../store';
 import type { Txn } from '../../store';
-import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, useCountUp, Text, HideToggle } from '../components/primitives';
+import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, Text, HideToggle } from '../components/primitives';
 import { useAmount } from '../lib/privacy';
 import { useLocked } from '../lib/locked';
 import { MonthBar } from '../components/inputs';
@@ -44,8 +44,11 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
   // txnId -> the goal it belongs to, so a 'save' or a fund payment can say
   // which one on its row. Built once for the list, not per row.
   const goalOf = useMemo(() => goalByTxn(state), [state.savings, state.goals]);
+  // Shown as-is, not counted up to. It is a plain synchronous sum of figures
+  // already in memory — the store does not render until it has hydrated — so
+  // animating toward it only delayed a number that was ready on the first frame,
+  // and stepping between months meant reading a figure that was still moving.
   const left = moneyIn - spent - saved;
-  const animLeft = useCountUp(left);
   const pct = moneyIn > 0 ? ((spent + saved) / moneyIn) * 100 : 0;
   const greet = greetNow();
   // money put into goals this month, and money taken back out to pay a bill
@@ -109,6 +112,22 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
     setView('list');
   };
 
+  // Which figure the grid puts on a day follows the chip row above it. On All
+  // that is the day's net — the answer to "did this day cost me or pay me" —
+  // and otherwise it is the one kind you asked to see. Transfers and savings
+  // are neither in nor out, so they are shown unsigned.
+  const calDays = useMemo(() => days.map((g) => {
+    if (filter === 'expense') return { key: g.key, amount: -g.expense };
+    if (filter === 'income') return { key: g.key, amount: g.income };
+    if (filter === 'all') return { key: g.key, amount: g.income - g.expense };
+    return { key: g.key, amount: g.items.reduce((a, t) => a + t.amount, 0), neutral: true };
+  }), [days, filter]);
+  const calCaption =
+    filter === 'expense' ? 'Shaded by what you spent. Tap a day to open it.'
+    : filter === 'income' ? 'Shaded by what came in. Tap a day to open it.'
+    : filter === 'all' ? "Shaded by the day's net. Tap a day to open it."
+    : 'Shaded by how much moved. Tap a day to open it.';
+
   const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dayLabel = (ts: number) => {
     const d = new Date(ts); const now = new Date();
@@ -164,7 +183,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
               <Text style={styles.heroLabel}>Left to spend this month</Text>
               <Text style={styles.heroBig}>
                 <Text style={styles.heroCur}>RM </Text>
-                {amt(Math.round(animLeft))}
+                {amt(left)}
               </Text>
               <View style={styles.heroTrack}>
                 <View style={[styles.heroFill, { width: (`${Math.max(2, Math.min(100, pct))}%` as any) }]} />
@@ -280,22 +299,27 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
             {monthOut > 0 ? <Text style={[styles.daySummaryAmt, { color: C.danger }]}>−RM{amt(monthOut)}</Text> : null}
             <View style={styles.flex} />
             <Text style={styles.daySummaryCount}>{listed.length} record{listed.length === 1 ? '' : 's'}</Text>
-            {/* Collapse-all only means something against a list. */}
-            {view === 'list' ? (
-              <Pressable onPress={toggleAll} hitSlop={10} style={{ marginLeft: 10 }}>
-                <MaterialCommunityIcons
-                  name={allCollapsed ? 'arrow-expand-vertical' : 'arrow-collapse-vertical'}
-                  size={17}
-                  color={C.primary}
-                />
-              </Pressable>
-            ) : null}
+            {/* Both controls sit in fixed-width slots, and collapse-all keeps
+                its slot as an empty one in calendar view where it means nothing.
+                Dropping it outright let the row re-flow, so the view toggle
+                shifted sideways every time you switched. */}
+            <View style={{ width: 26, alignItems: 'center', marginLeft: 8 }}>
+              {view === 'list' ? (
+                <Pressable onPress={toggleAll} hitSlop={12}>
+                  <MaterialCommunityIcons
+                    name={allCollapsed ? 'arrow-expand-vertical' : 'arrow-collapse-vertical'}
+                    size={17}
+                    color={C.primary}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
             {/* Shows what you'll get, not what you're in — same as the chevron
                 beside it. */}
             <Pressable
               onPress={() => { tick(); setView(view === 'list' ? 'calendar' : 'list'); }}
-              hitSlop={10}
-              style={{ marginLeft: 12 }}
+              hitSlop={12}
+              style={{ width: 26, alignItems: 'center', marginLeft: 4 }}
               accessibilityLabel={view === 'list' ? 'Calendar view' : 'List view'}
             >
               <Ionicons name={view === 'list' ? 'calendar-outline' : 'list-outline'} size={17} color={C.primary} />
@@ -303,8 +327,10 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
           </View>
 
           {view === 'calendar' ? (
-            <Card style={{ paddingHorizontal: 10, paddingVertical: 14 }}>
-              <MonthCalendar month={month} days={days} onPickDay={openDay} />
+            // Same horizontal padding as a day card below, so the grid lines up
+            // with the rows it stands in for.
+            <Card style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
+              <MonthCalendar month={month} days={calDays} caption={calCaption} onPickDay={openDay} />
             </Card>
           ) : days.map((g) => {
             const open = !collapsed.has(g.key);

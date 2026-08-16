@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, memo } from 'react';
+import React, { useRef, useEffect, memo } from 'react';
 import { View, Text as RNText, Pressable, Animated, Easing, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -63,28 +63,6 @@ function Bar({ pct, color, height = 8 }: { pct: number; color: string; height?: 
       <Animated.View style={{ height: '100%', borderRadius: 999, backgroundColor: color, width }} />
     </View>
   );
-}
-
-function useCountUp(target: number, duration = 700) {
-  const [val, setVal] = useState(0);
-  const fromRef = useRef(0);
-  useEffect(() => {
-    const startVal = fromRef.current;
-    const delta = target - startVal;
-    if (delta === 0) return;
-    const start = Date.now();
-    let raf = 0;
-    const step = () => {
-      const t = Math.min(1, (Date.now() - start) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setVal(startVal + delta * eased);
-      if (t < 1) raf = requestAnimationFrame(step);
-      else fromRef.current = target;
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [target]);
-  return val;
 }
 
 const Card = ({ children, style }: any) => <View style={[styles.card, style]}>{children}</View>;
@@ -223,4 +201,4 @@ function HideToggle() {
   );
 }
 
-export { Text, PressableScale, FadeInUp, Bar, useCountUp, Card, GButton, EmptyState, SectionHeader, TxnRow, HideToggle };
+export { Text, PressableScale, FadeInUp, Bar, Card, GButton, EmptyState, SectionHeader, TxnRow, HideToggle };

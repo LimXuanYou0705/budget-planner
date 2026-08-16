@@ -5,6 +5,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { parseNonNeg, tick, monthKey } from '../lib/format';
+import { useKeepScroll } from '../lib/keepScroll';
 import { useStore, newId, sortedAssetRecords, latestAssetRecord, goalsSavedTotal, totalLeftToSpend } from '../../store';
 import type { AssetAccount } from '../../store';
 import { Text, Card, GButton, PressableScale, EmptyState } from '../components/primitives';
@@ -18,6 +19,9 @@ const endOfToday = () => { const n = new Date(); return new Date(n.getFullYear()
 // than a sheet because a dozen accounts, each opening the calculator pad, is far
 // too cramped inside a bottom sheet.
 function AssetRecordScreen({ go, recordId, openAccount }: any) {
+  // Editing an account from inside the form unmounts this screen; coming back
+  // should land on the row you were filling in, not the top of the form.
+  const keep = useKeepScroll(`assetRecord:${recordId ?? 'new'}`);
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const editing = recordId ? state.assetRecords.find((r) => r.id === recordId) : null;
@@ -155,7 +159,7 @@ function AssetRecordScreen({ go, recordId, openAccount }: any) {
         )}
       </View>
 
-      <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView {...keep.bind} style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Details sit on a card so the inputs (which use the page background
             colour) actually read as inputs rather than blending in. */}
         <Card style={{ marginTop: 6 }}>

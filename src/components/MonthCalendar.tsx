@@ -6,11 +6,12 @@ import { tick } from '../lib/format';
 import { usePrivacy } from '../lib/privacy';
 import { Text } from './primitives';
 
-// What Home already builds for its day-grouped list. Taking it as a prop rather
-// than re-deriving it from the store is the point: the calendar and the list are
-// two shapes of one array, so a filter applied above narrows both, and they can
-// never quote different numbers for the same day.
-export type DayGroup = { key: string; ts: number; items: { id: string }[]; income: number; expense: number };
+// One figure per day, already reduced by the caller. Home decides WHICH figure —
+// the net, the spending, the income — from the chip row above the grid, so the
+// calendar has no opinion about the filter and cannot disagree with the list it
+// replaces. `neutral` is for movements that are neither in nor out (transfers,
+// money set aside): a sign on those would claim something untrue.
+export type CalDay = { key: string; amount: number; neutral?: boolean };
 
 const WD = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -29,7 +30,7 @@ const short = (sen: number) => {
   return String(rm);
 };
 
-function MonthCalendar({ month, days, onPickDay }: { month: number; days: DayGroup[]; onPickDay: (key: string) => void }) {
+function MonthCalendar({ month, days, caption, onPickDay }: { month: number; days: CalDay[]; caption: string; onPickDay: (key: string) => void }) {
   const { hidden } = usePrivacy();
   const year = Math.floor(month / 12);
   const mIdx = ((month % 12) + 12) % 12;
@@ -37,8 +38,8 @@ function MonthCalendar({ month, days, onPickDay }: { month: number; days: DayGro
   const byKey = new Map(days.map((d) => [d.key, d]));
   const daysInMonth = new Date(year, mIdx + 1, 0).getDate();
   const firstWd = new Date(year, mIdx, 1).getDay();
-  // Floored at 1 so a month of income-only days can't divide by zero.
-  const maxOut = Math.max(1, ...days.map((d) => d.expense));
+  // Floored at 1 so a month whose figures are all zero can't divide by zero.
+  const maxAbs = Math.max(1, ...days.map((d) => Math.abs(d.amount)));
 
   const now = new Date();
   const todayNum = now.getFullYear() === year && now.getMonth() === mIdx ? now.getDate() : -1;
@@ -47,12 +48,20 @@ function MonthCalendar({ month, days, onPickDay }: { month: number; days: DayGro
   for (let i = 0; i < firstWd; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(d);
 
-  // Darker = spent more, relative to the heaviest day of the month rather than
-  // some fixed ringgit scale — the point is which days stand out from YOUR
-  // month, and a fixed scale would render a frugal month uniformly blank.
-  const shade = (expense: number) => {
-    const a = Math.round(20 + 50 * Math.min(1, expense / maxOut));
-    return tint(C.danger, a.toString(16).padStart(2, '0'));
+  // Green gained, red lost, grey neither — so a net view reads as a month of
+  // wins and losses at a glance.
+  const colorOf = (d: CalDay) => (d.neutral || d.amount === 0 ? C.inkSoft : d.amount > 0 ? C.positive : C.danger);
+  // Darker = bigger, measured against the heaviest day of THIS month rather than
+  // a fixed ringgit scale — the question is which days stand out from your own
+  // month, and a fixed scale would render a frugal one uniformly blank.
+  const shade = (d: CalDay) => {
+    const a = Math.round(20 + 50 * Math.min(1, Math.abs(d.amount) / maxAbs));
+    return tint(colorOf(d), a.toString(16).padStart(2, '0'));
+  };
+  const figure = (d: CalDay) => {
+    if (d.neutral) return short(Math.abs(d.amount));
+    if (d.amount === 0) return '·';
+    return `${d.amount > 0 ? '+' : '−'}${short(Math.abs(d.amount))}`;
   };
 
   return (
@@ -68,18 +77,10 @@ function MonthCalendar({ month, days, onPickDay }: { month: number; days: DayGro
           if (d == null) return <View key={`pad${i}`} style={{ width: '14.2857%', aspectRatio: 1 }} />;
           const g = byKey.get(`${year}-${mIdx}-${d}`);
           const isToday = d === todayNum;
-          // Both the tint and the figure describe SPENDING, and fall back to
-          // income only on a day that had none. Showing the net instead would
-          // put a number on the cell that the shading doesn't explain.
-          const bg = !g
-            ? 'transparent'
-            : g.expense > 0
-              ? shade(g.expense)
-              : g.income > 0
-                ? tint(C.positive, '20')
-                : tint(C.inkSoft, '16'); // transfers or savings only — activity, but neither in nor out
-          const label = !g ? '' : g.expense > 0 ? `−${short(g.expense)}` : g.income > 0 ? `+${short(g.income)}` : '·';
-          const labelColor = !g ? C.muted : g.expense > 0 ? C.danger : g.income > 0 ? C.positive : C.muted;
+          // The tint and the figure always describe the same thing, whatever the
+          // chip row above asked for — a shading the number doesn't explain is
+          // worse than no shading.
+          const bg = g ? shade(g) : 'transparent';
           return (
             <View key={d} style={{ width: '14.2857%', aspectRatio: 1, padding: 2 }}>
               <Pressable
@@ -94,8 +95,8 @@ function MonthCalendar({ month, days, onPickDay }: { month: number; days: DayGro
               >
                 <Text style={{ fontSize: 12.5, fontWeight: g ? '800' : '600', color: g ? C.ink : C.faint }}>{d}</Text>
                 {g ? (
-                  <Text style={{ fontSize: 8.5, lineHeight: 12, fontWeight: '800', color: labelColor }} numberOfLines={1}>
-                    {hidden ? '••' : label}
+                  <Text style={{ fontSize: 8.5, lineHeight: 12, fontWeight: '800', color: colorOf(g) }} numberOfLines={1}>
+                    {hidden ? '••' : figure(g)}
                   </Text>
                 ) : null}
               </Pressable>
@@ -104,9 +105,7 @@ function MonthCalendar({ month, days, onPickDay }: { month: number; days: DayGro
         })}
       </View>
 
-      <Text style={[styles.subHint, { marginTop: 10, marginBottom: 0 }]}>
-        Shaded by what you spent. Tap a day to open it.
-      </Text>
+      <Text style={[styles.subHint, { marginTop: 10, marginBottom: 0 }]}>{caption}</Text>
     </>
   );
 }

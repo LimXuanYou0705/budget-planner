@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { SHORT, monthKey, tick } from '../lib/format';
+import { useKeepScroll } from '../lib/keepScroll';
 import { useStore, sortedAssetRecords, latestAssetRecord, assetTotal, assetRecordForMonth, computedAssets, computedBalance, assetSplit } from '../../store';
 import type { AssetRecord } from '../../store';
 import { Text, Card, GButton, EmptyState, PressableScale } from '../components/primitives';
@@ -238,6 +239,9 @@ function ComputedView({ openAssetRecord, openTransactions }: { openAssetRecord: 
 // so keeping the selected tab local would silently reset it on the way back.
 function AssetsScreen({ back, view, setView, openAssetRecord, openAssetCategory, openAssetAccount, openTransactions }: any) {
   const { state } = useStore();
+  // Opening a record, or an account's transactions, unmounts this screen. Coming
+  // back should return you to the row you tapped, not the top of the page.
+  const keep = useKeepScroll('assets');
 
   const records = sortedAssetRecords(state);
   const latest = latestAssetRecord(state);
@@ -252,7 +256,7 @@ function AssetsScreen({ back, view, setView, openAssetRecord, openAssetCategory,
         <View style={{ width: 36 }} />
       </View>
 
-      <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+      <ScrollView {...keep.bind} style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.seg}>
           {([['records', 'Records'], ['computed', 'Computed'], ['accounts', 'Accounts']] as const).map(([v, label]) => (
             <Pressable key={v} style={styles.segItem} onPress={() => { tick(); setView(v); }}>
