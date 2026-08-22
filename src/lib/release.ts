@@ -3,7 +3,7 @@ import type { IconName } from './format';
 // Keep in step with `version` in package.json and app.json. Kept as a plain
 // constant rather than read from package.json so the release notes and the
 // version they describe can never drift apart.
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 export type ReleaseNote = { icon: IconName; title: string; body: string };
 export type Release = { version: string; notes: ReleaseNote[] };
@@ -12,6 +12,41 @@ export type Release = { version: string; notes: ReleaseNote[] };
 // entry — nobody wants a wall of history they've already read — while Profile →
 // What's new lists them all, so an older change is still findable later.
 export const RELEASES: Release[] = [
+  {
+    version: '1.4.0',
+    notes: [
+      {
+        icon: 'speedometer-outline',
+        title: 'Petrol tracker',
+        body: 'Switch on fuel tracking for your petrol category, add the car under Profile, and every fill asks for its odometer and litres. The petrol page — the button beside the Insights title — turns those into km/L, L/100km and RM/km over time.',
+      },
+      {
+        icon: 'calculator-outline',
+        title: 'Any two numbers fill in the third',
+        body: 'Type the price and the litres and the total appears; correct the total from the receipt and the price follows. The price per litre is remembered as you type it, so next time it is already there.',
+      },
+      {
+        icon: 'car-sport-outline',
+        title: 'Part-fills are handled honestly',
+        body: 'Economy can only be measured between two full tanks, so a top-up still records its litres and its cost but does not invent a reading. Its fuel is charged against the next full tank — the distance it was actually burned over.',
+      },
+      {
+        icon: 'alert-circle-outline',
+        title: 'A wrong odometer is named, not averaged in',
+        body: 'If a reading goes backwards the page says how many it left out rather than quietly moving your average, and the fill is one tap away so you can fix it.',
+      },
+      {
+        icon: 'create-outline',
+        title: 'The edit form matches the add form',
+        body: 'Editing a transaction now picks its account from the same dropdown, and the category pill hugs its label instead of sitting in a fixed-width box.',
+      },
+      {
+        icon: 'square-outline',
+        title: 'The type selector has all four sides',
+        body: 'Inside a sheet it was drawn on the same colour as the sheet itself, so only its shadow showed — and that shadow falls downward, which left an edge on the top and bottom but none at the sides.',
+      },
+    ],
+  },
   {
     version: '1.3.0',
     notes: [

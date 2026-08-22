@@ -5,6 +5,7 @@ import { colors as C, money } from '../../theme';
 import { styles } from '../theme/styles';
 import { parseNonNeg, MAX_RM } from '../lib/format';
 import { parseCount, fmtCount as num } from '../lib/risk';
+import { symbolOf } from '../lib/currency';
 import { useStore, newId, riskExposure, positionMargin } from '../../store';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField } from '../components/inputs';
@@ -22,6 +23,9 @@ function RiskPositionSheet({ sheet, onClose }: { sheet: RiskPositionSheetState; 
   const dialog = useDialog();
   const editing = sheet.editId ? state.riskPositions.find((p) => p.id === sheet.editId) : null;
   const accountId = editing?.accountId ?? sheet.accountId ?? null;
+  // The price and the margin belong to the account, so they are labelled in its
+  // currency rather than the app's.
+  const cur = symbolOf(accountId ? state.riskAccounts.find((a) => a.id === accountId)?.currency : undefined);
 
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
@@ -117,7 +121,7 @@ function RiskPositionSheet({ sheet, onClose }: { sheet: RiskPositionSheetState; 
       {name.trim().length > 40 ? <Text style={styles.errText}>Keep the name under 40 characters.</Text> : null}
 
       <Text style={styles.fieldLabel}>Price</Text>
-      <AmountField value={price} onChangeText={setPrice} label="Price" />
+      <AmountField value={price} onChangeText={setPrice} label="Price" cur={cur} />
 
       {/* Side by side: they are two halves of one calculation, and splitting
           them over two rows made the form read as four unrelated numbers. */}
@@ -170,13 +174,13 @@ function RiskPositionSheet({ sheet, onClose }: { sheet: RiskPositionSheetState; 
       <View style={{ backgroundColor: C.bg, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 15, marginTop: 20 }}>
         <Text style={styles.savTotLabel}>MARGIN</Text>
         <Text style={[styles.savTotBig, tooBig && { color: C.danger }]}>
-          {tooBig ? 'Too large' : `RM${money(margin)}`}
+          {tooBig ? 'Too large' : `${cur}${money(margin)}`}
         </Text>
         <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, marginTop: 2 }}>
-          RM{money(priceSen)} × {mult > 0 ? num(mult) : '—'} × {qty > 0 ? num(qty) : '—'}
+          {cur}{money(priceSen)} × {mult > 0 ? num(mult) : '—'} × {qty > 0 ? num(qty) : '—'}
         </Text>
         {tooBig ? (
-          <Text style={[styles.errText, { marginLeft: 0 }]}>That works out to more than RM{money(MAX_RM * 100)}. Check the multiplier and quantity.</Text>
+          <Text style={[styles.errText, { marginLeft: 0 }]}>That works out to more than {cur}{money(MAX_RM * 100)}. Check the multiplier and quantity.</Text>
         ) : exposure && exposure.balance > 0 ? (
           <Text style={{ color: wouldBeOver ? C.danger : C.muted, fontWeight: '700', fontSize: 12.5, marginTop: 8 }}>
             {wouldBeOver

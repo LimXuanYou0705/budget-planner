@@ -60,7 +60,7 @@ function ContributeSheet({ goalId, month: monthProp, onClose, openEdit, openTxn 
     const txnId = newId();
     dispatch({
       type: 'saveToGoal',
-      txn: { id: txnId, amount: amtSen, categoryId: null, type: 'save', note: addNote.trim() || goal.name, date: addDate, accountId: null, toAccountId: null, origin: null },
+      txn: { id: txnId, amount: amtSen, categoryId: null, type: 'save', note: addNote.trim() || goal.name, date: addDate, accountId: null, toAccountId: null, fuel: null, origin: null },
       entry: {
         id: newId(), goalId: goal.id, amount: amtSen,
         // the date decides the month, so backdating credits the month it belongs to
@@ -96,7 +96,7 @@ function ContributeSheet({ goalId, month: monthProp, onClose, openEdit, openTxn 
     const txnId = newId();
     dispatch({
       type: 'payFromGoal',
-      txn: { id: txnId, amount: paySen, categoryId: catId, type: 'expense', note: payNote.trim() || goal.name, date: payDate, accountId, toAccountId: null, origin: null },
+      txn: { id: txnId, amount: paySen, categoryId: catId, type: 'expense', note: payNote.trim() || goal.name, date: payDate, accountId, toAccountId: null, fuel: null, origin: null },
       // booked in the month the payment is dated, so backdating offsets that
       // month's left-to-spend rather than this one's
       entry: {

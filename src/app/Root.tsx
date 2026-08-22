@@ -18,6 +18,7 @@ import { TransactionsScreen } from '../screens/TransactionsScreen';
 import { AssetsScreen } from '../screens/AssetsScreen';
 import { AssetRecordScreen } from '../screens/AssetRecordScreen';
 import { RiskScreen } from '../screens/RiskScreen';
+import { PetrolScreen } from '../screens/PetrolScreen';
 import { TabBar } from './TabBar';
 import { IncomeSheet } from '../sheets/IncomeSheet';
 import { CategorySheet } from '../sheets/CategorySheet';
@@ -32,6 +33,7 @@ import { AssetAccountSheet } from '../sheets/AssetAccountSheet';
 import { RiskAccountPickSheet } from '../sheets/RiskAccountPickSheet';
 import { RiskAccountSheet } from '../sheets/RiskAccountSheet';
 import { RiskPositionSheet } from '../sheets/RiskPositionSheet';
+import { VehicleSheet } from '../sheets/VehicleSheet';
 
 function Root() {
   const { state, dispatch } = useStore();
@@ -85,6 +87,14 @@ function Root() {
   const openRisk = (from = 'profile') => { setRiskFrom(from); setRiskPick(true); };
   const enterRisk = (id: string) => { setRiskPick(false); setRiskAccountId(id); setTab('risk'); };
 
+  // Fuel tracking. The petrol page is an overlay like Assets, opened from the
+  // Insights title row, and the vehicle sheet is reachable from three places —
+  // Profile, the fuel form, and the petrol page's empty state.
+  const [vehSheet, setVehSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
+  const openVehicle = (id?: string) => setVehSheet({ open: true, editId: id });
+  const [petrolFrom, setPetrolFrom] = useState('insights');
+  const openPetrol = (from = 'insights') => { setPetrolFrom(from); setTab('petrol'); };
+
   const [txnsFrom, setTxnsFrom] = useState('home');
   // optional account to preselect in the list's filter: an id, or 'none' for
   // the untagged worklist. null leaves it showing everything.
@@ -132,19 +142,21 @@ function Root() {
       if (riskPosSheet.open) { setRiskPosSheet({ open: false }); return true; }
       if (riskAccSheet.open) { setRiskAccSheet({ open: false }); return true; }
       if (riskPick) { setRiskPick(false); return true; }
+      if (vehSheet.open) { setVehSheet({ open: false }); return true; }
       if (incomeOpen) { setIncomeOpen(false); return true; }
       // overlay screens unwind to whatever opened them, not straight to Home
       if (tab === 'add') { setTab(addFrom); return true; }
       if (tab === 'assetRecord') { setTab('assets'); return true; }
       if (tab === 'assets') { setTab(assetsFrom); return true; }
       if (tab === 'risk') { setTab(riskFrom); return true; }
+      if (tab === 'petrol') { setTab(petrolFrom); return true; }
       if (tab === 'transactions') { setTab(txnsFrom); return true; }
       if (tab !== 'home') { setTab('home'); return true; }
       return false;
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, riskPosSheet.open, riskAccSheet.open, riskPick, incomeOpen, tab, assetsFrom, txnsFrom, addFrom, riskFrom]);
+  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, riskPosSheet.open, riskAccSheet.open, riskPick, vehSheet.open, incomeOpen, tab, assetsFrom, txnsFrom, addFrom, riskFrom, petrolFrom]);
 
   // Auto-post recurring bills due this month (idempotent — guarded by lastPostedMonth).
   useEffect(() => {
@@ -161,6 +173,7 @@ function Root() {
       note: r.name,
       date: now,
       accountId: r.accountId ?? null, // the rule's account carries onto what it posts
+      fuel: null,                     // a recurring bill is never a fuel fill
       toAccountId: null,              // recurring rules are never transfers
       origin: null,                   // you set the rule up; this isn't the salary
     }));
@@ -192,6 +205,7 @@ function Root() {
         date: monthStartTs(m),
         accountId: state.salaryAccountId,
         toAccountId: null,
+        fuel: null,
         origin: 'salary',
       });
     }
@@ -252,7 +266,7 @@ function Root() {
           id: txnId, amount: p.amount, categoryId: null, type: 'save', note, date,
           // where the leftover is sitting — the account the income landed in.
           // Descriptive only: a 'save' never moves an account balance.
-          accountId: state.salaryAccountId, toAccountId: null, origin: null,
+          accountId: state.salaryAccountId, toAccountId: null, fuel: null, origin: null,
         });
       }
       return { id: newId(), goalId: goalId as string, amount: p.amount, month: p.month, date, note, source: 'sweep', txnId };
@@ -263,9 +277,18 @@ function Root() {
   // The pager is driven by the tab bar and the FAB only — see scrollEnabled
   // below. This keeps it in step with whatever set `tab`.
   const pagerRef = useRef<any>(null);
+  const pageRef = useRef(Math.max(0, TABS.indexOf(tab)));
   useEffect(() => {
     const idx = TABS.indexOf(tab);
-    if (idx >= 0) pagerRef.current?.setPage(idx);
+    if (idx < 0) return; // an overlay screen — not a pager page at all
+    const from = pageRef.current;
+    pageRef.current = idx;
+    if (idx === from) return;
+    // Neighbours slide; anything further jumps. A pager animating from Home to
+    // Profile physically drags Budget and Insights across the screen on the way,
+    // which reads as three tab changes rather than one.
+    if (Math.abs(idx - from) === 1) pagerRef.current?.setPage(idx);
+    else pagerRef.current?.setPageWithoutAnimation(idx);
   }, [tab]);
 
   // Render only the active screen. Mounting it fresh guarantees its ScrollView/
@@ -309,15 +332,15 @@ function Root() {
             <BudgetScreen openIncome={openIncome} openCategory={openCategory} openRecurring={openRecurring} openGoal={openGoal} openTxn={setTxnId} month={month} jump={budgetJump} onJumped={() => setBudgetJump(null)} go={setTab} openAssets={() => openAssets('budget', 'computed')} />
           </View>
           <View key="insights" style={styles.flex}>
-            <InsightsScreen month={month} setMonth={setMonth} openTransactions={() => openTransactions('insights')} />
+            <InsightsScreen month={month} setMonth={setMonth} openTransactions={() => openTransactions('insights')} openPetrol={() => openPetrol('insights')} />
           </View>
           <View key="profile" style={styles.flex}>
-            <ProfileScreen openIncome={openIncome} go={setTab} openAssets={() => openAssets('profile')} openRisk={() => openRisk('profile')} />
+            <ProfileScreen openIncome={openIncome} go={setTab} openAssets={() => openAssets('profile')} openRisk={() => openRisk('profile')} openVehicle={openVehicle} openPetrol={() => openPetrol('profile')} />
           </View>
         </PagerView>
         {/* Backing out returns you where you came from; saving always lands on Home,
             where the record you just made is waiting at the top of the list. */}
-        {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} back={() => setTab(addFrom)} openCategory={openCategory} openGoal={openGoal} /></View>}
+        {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} back={() => setTab(addFrom)} openCategory={openCategory} openGoal={openGoal} openVehicle={openVehicle} /></View>}
         {tab === 'transactions' && <View style={styles.overlay}><TransactionsScreen back={() => setTab(txnsFrom)} openTxn={setTxnId} initialAccount={txnsAccount} /></View>}
         {tab === 'assets' && (
           <View style={styles.overlay}>
@@ -337,6 +360,17 @@ function Root() {
             <AssetRecordScreen go={setTab} recordId={assetRecordId} openAccount={openAssetAccount} />
           </View>
         )}
+        {tab === 'petrol' && (
+          <View style={styles.overlay}>
+            <PetrolScreen
+              back={() => setTab(petrolFrom)}
+              month={month}
+              setMonth={setMonth}
+              openTxn={setTxnId}
+              openVehicle={openVehicle}
+            />
+          </View>
+        )}
         {tab === 'risk' && (
           <View style={styles.overlay}>
             <RiskScreen
@@ -354,7 +388,7 @@ function Root() {
       <CategorySheet sheet={catSheet} onClose={() => setCatSheet({ open: false })} />
       <GoalSheet sheet={goalSheet} onClose={() => setGoalSheet({ open: false })} />
       <RecurringSheet sheet={recSheet} onClose={() => setRecSheet({ open: false })} />
-      <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} openGoal={() => { setTxnId(null); openGoal(); }} openCategory={() => { setTxnId(null); openCategory(); }} />
+      <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} openGoal={() => { setTxnId(null); openGoal(); }} openCategory={() => { setTxnId(null); openCategory(); }} openVehicle={() => openVehicle()} />
       <AssetCategorySheet sheet={assetCatSheet} onClose={() => setAssetCatSheet({ open: false })} />
       <AssetAccountSheet sheet={assetAccSheet} onClose={() => setAssetAccSheet({ open: false })} />
       {/* The picker closes before the editor opens rather than stacking on top
@@ -374,6 +408,7 @@ function Root() {
         onSaved={(id) => { if (!riskAccSheet.editId) enterRisk(id); }}
       />
       <RiskPositionSheet sheet={riskPosSheet} onClose={() => setRiskPosSheet({ open: false })} />
+      <VehicleSheet sheet={vehSheet} onClose={() => setVehSheet({ open: false })} />
       <WhatsNewSheet visible={whatsNew} onClose={closeWhatsNew} />
       <WelcomeSheet visible={welcome} onClose={finishWelcome} onSetup={() => { finishWelcome(); openIncome(); }} />
     </View>

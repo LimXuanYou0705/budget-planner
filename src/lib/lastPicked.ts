@@ -11,12 +11,20 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // remembered value: deliberately choosing Unassigned is a choice like any other.
 const KEY = 'budgetPlanner.lastPicked.v1';
 
-export type LastPicked = { accountId: string | null; goalId: string | null };
+export type LastPicked = {
+  accountId: string | null;
+  goalId: string | null;
+  vehicleId: string | null;
+  // The price per litre, kept as the STRING you typed. It is remembered because
+  // the pump price barely moves week to week, so last time's figure is nearly
+  // always this time's. Stored as text, not sen, so a half-typed "2." survives.
+  pricePerLitre: string | null;
+};
 
 // Kept in memory as well as on disk. The Add screen is mounted fresh every time
 // it opens, and reading storage is async — without this the pills would render
 // empty for a frame and then fill in, which looks like a glitch.
-let cache: LastPicked = { accountId: null, goalId: null };
+let cache: LastPicked = { accountId: null, goalId: null, vehicleId: null, pricePerLitre: null };
 let loaded = false;
 
 // Synchronous, for the very first render. null means "not read from disk yet",
@@ -32,6 +40,8 @@ export const loadLastPicked = async (): Promise<LastPicked> => {
       cache = {
         accountId: typeof p?.accountId === 'string' ? p.accountId : null,
         goalId: typeof p?.goalId === 'string' ? p.goalId : null,
+        vehicleId: typeof p?.vehicleId === 'string' ? p.vehicleId : null,
+        pricePerLitre: typeof p?.pricePerLitre === 'string' ? p.pricePerLitre : null,
       };
     }
   } catch {
@@ -48,3 +58,8 @@ const persist = () => {
 
 export const rememberAccount = (accountId: string | null) => { cache = { ...cache, accountId }; persist(); };
 export const rememberGoal = (goalId: string | null) => { cache = { ...cache, goalId }; persist(); };
+export const rememberVehicle = (vehicleId: string | null) => { cache = { ...cache, vehicleId }; persist(); };
+// Written on every keystroke rather than on save, which is the rule at the top
+// of this file: the price you typed and then backed out of is still the price
+// you last saw on the pump.
+export const rememberPrice = (pricePerLitre: string | null) => { cache = { ...cache, pricePerLitre }; persist(); };

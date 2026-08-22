@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { pctLabel } from '../lib/risk';
+import { symbolOf } from '../lib/currency';
 import { useStore, riskExposure, positionsIn } from '../../store';
 import { Text, GButton, EmptyState, PressableScale } from '../components/primitives';
 import { SheetShell } from '../components/inputs';
@@ -44,6 +45,7 @@ function RiskAccountPickSheet({
             {accounts.map((a) => {
               const { balance, used, pct, over } = riskExposure(state, a.id);
               const open = positionsIn(state, a.id).length;
+              const cur = symbolOf(a.currency);
               return (
                 <PressableScale key={a.id} onPress={() => onPick(a.id)} style={styles.histRow}>
                   <View
@@ -57,8 +59,8 @@ function RiskAccountPickSheet({
                   <View style={{ flex: 1 }}>
                     <Text style={styles.histMonth} numberOfLines={1}>{a.name}</Text>
                     <Text style={styles.histSub} numberOfLines={1}>
-                      RM{money(balance)} · {open} position{open === 1 ? '' : 's'}
-                      {open > 0 ? ` · RM${money(used)} used` : ''}
+                      {cur}{money(balance)} · {open} position{open === 1 ? '' : 's'}
+                      {open > 0 ? ` · ${cur}${money(used)} used` : ''}
                     </Text>
                   </View>
                   {/* The share, not the amount: it is the one number that says

@@ -34,6 +34,10 @@ export type Txn = {
   accountId: string | null;
   // Destination account; only meaningful on a transfer, null otherwise.
   toAccountId: string | null;
+  // Set only on an expense in a category flagged for fuel tracking. Nested
+  // rather than four nullable columns, so "is this a fill" is one check and
+  // deleting the transaction takes the measurement with it — nothing to pair.
+  fuel: FuelFill | null;
   // Non-null when the app created this row rather than you logging it. 'salary'
   // is the monthly income posted on the 1st: making it a real record is what
   // lets your income be seen, edited, deleted and reconciled like anything else,
@@ -52,6 +56,10 @@ export type Category = {
   // lists are kept apart. One array with a flag rather than two arrays, so
   // Txn.categoryId stays a single field with one place to look it up.
   kind: 'expense' | 'income';
+  // Turns an expense in this category into a fuel fill: the Add form starts
+  // asking for the odometer and the litres, which is the only way km/L can be
+  // known — it cannot be derived from what the fuel cost.
+  fuel: boolean;
   // Retired rather than removed. A category with transactions filed under it
   // can't be deleted without rewriting what those records say, so it is hidden
   // from the pickers instead and can be brought back at any time.
@@ -103,6 +111,36 @@ export type SavingEntry = {
   // be deleted and edited together, or the goal would claim money that has
   // already been spent. null for a swept leftover, which has no transaction.
   txnId: string | null;
+};
+
+// --- fuel tracking ---
+// One tank of fuel, attached to the expense that paid for it.
+//
+// price per litre is deliberately NOT here. It is amount ÷ litres, and storing a
+// third copy of the same fact is how a record ends up disagreeing with the money
+// it is attached to the first time either is edited.
+export type FuelFill = {
+  vehicleId: string | null;
+  odometer: number; // km, whole
+  litres: number;   // litres, 2dp
+  // Filled to the top. Only the stretch between two FULL tanks can be measured:
+  // a part-fill leaves an unknown amount already in the tank, so its litres
+  // count toward the next full one rather than making a reading of their own.
+  full: boolean;
+};
+
+// Something you put fuel in. Identified by its plate, because that is what is
+// written on the pump receipt.
+export type Vehicle = {
+  id: string;
+  plate: string;
+  brand: string;
+  model: string;
+  note: string;
+  // Retired rather than removed. Fills already recorded against it are real
+  // measurements, so it is hidden from the pickers instead of deleted.
+  archived: boolean;
+  createdAt: number;
 };
 
 export type Recurring = {
@@ -171,14 +209,21 @@ export type AssetRecord = {
 // actually spend by the whole leveraged amount. It lives here only because this
 // is where saving to the device happens.
 
+// What a trading account is denominated in. Display only: balances and prices
+// are still stored as integer minor units and NEVER converted, because every
+// figure the calculator compares — margin against balance — lives inside one
+// account. Mixing rates in would be the only way to get that wrong.
+export type RiskCurrency = 'MYR' | 'USD';
+
 // One trading account: a name, a note, and the equity backing every position in
 // it. Updated by hand, as often as the account moves.
 export type RiskAccount = {
   id: string;
   name: string;
   note: string;
-  balance: number;   // sen
-  createdAt: number; // epoch ms
+  balance: number;       // minor units of `currency`
+  currency: RiskCurrency;
+  createdAt: number;     // epoch ms
 };
 
 // One open position. Its margin is price × multiplier × quantity, computed by
@@ -228,10 +273,11 @@ export type State = {
   assetRecords: AssetRecord[];      // dated snapshots of what you own
   riskAccounts: RiskAccount[];      // trading accounts — risk calculator only
   riskPositions: RiskPosition[];    // open positions; their margin is derived
+  vehicles: Vehicle[];              // things you put fuel in
 };
 
 // starts completely empty — you fill it with your own numbers
-const initialState: State = { income: 0, grossSalary: 0, incomeHistory: [], categories: [], transactions: [], goals: [], recurring: [], savings: [], sweepEnabled: true, sweepGoalId: null, sweptThrough: 0, salaryAccountId: null, salaryPosted: [], assetCategories: [], assetAccounts: [], assetRecords: [], riskAccounts: [], riskPositions: [] };
+const initialState: State = { income: 0, grossSalary: 0, incomeHistory: [], categories: [], transactions: [], goals: [], recurring: [], savings: [], sweepEnabled: true, sweepGoalId: null, sweptThrough: 0, salaryAccountId: null, salaryPosted: [], assetCategories: [], assetAccounts: [], assetRecords: [], riskAccounts: [], riskPositions: [], vehicles: [] };
 
 // monthKey: a single comparable integer per calendar month (year*12 + month).
 const mk = (ts: number) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
@@ -273,6 +319,9 @@ type Action =
   | { type: 'updateRecurring'; id: string; patch: Partial<Recurring> }
   | { type: 'deleteRecurring'; id: string }
   | { type: 'postRecurring'; txns: Txn[]; ids: string[]; month: number }
+  | { type: 'addVehicle'; vehicle: Vehicle }
+  | { type: 'updateVehicle'; id: string; patch: Partial<Vehicle> }
+  | { type: 'deleteVehicle'; id: string }
   | { type: 'addAssetCategory'; category: AssetCategory }
   | { type: 'updateAssetCategory'; id: string; patch: Partial<AssetCategory> }
   | { type: 'deleteAssetCategory'; id: string }
@@ -533,6 +582,21 @@ function reducer(state: State, action: Action): State {
     // Assets register. No cascades here: the UI only offers a real delete when
     // nothing references the row (an account still used by a record is archived
     // instead), so stripping balances out of past records can never happen.
+    // Vehicles. A fill records an odometer and a number of litres — facts that
+    // stay true whether or not the car is still yours — so removing one only
+    // detaches the fills, it never deletes them.
+    case 'addVehicle':
+      return { ...state, vehicles: [...state.vehicles, action.vehicle] };
+    case 'updateVehicle':
+      return { ...state, vehicles: state.vehicles.map((v) => (v.id === action.id ? { ...v, ...action.patch } : v)) };
+    case 'deleteVehicle':
+      return {
+        ...state,
+        vehicles: state.vehicles.filter((v) => v.id !== action.id),
+        transactions: state.transactions.map((t) =>
+          t.fuel && t.fuel.vehicleId === action.id ? { ...t, fuel: { ...t.fuel, vehicleId: null } } : t
+        ),
+      };
     case 'addAssetCategory':
       return { ...state, assetCategories: [...state.assetCategories, action.category] };
     case 'updateAssetCategory':
@@ -636,6 +700,31 @@ function loadState(parsed: any): State {
     if (!isFinite(n)) return fallback;
     return Math.min(n, endToday);
   };
+  // A reading, not money: an odometer in whole km, litres to two places. Both
+  // must be real positive numbers or the fill measures nothing, which is why a
+  // malformed one drops the whole object rather than keeping half of it.
+  const reading = (v: any, dp: number) => {
+    const n = Number(v);
+    if (!isFinite(n) || n <= 0) return null;
+    const p = Math.pow(10, dp);
+    return Math.min(Math.round(n * p) / p, 100000000);
+  };
+  const fuelOf = (v: any): FuelFill | null => {
+    if (!v || typeof v !== 'object') return null;
+    const odometer = reading(v.odometer, 0);
+    const litres = reading(v.litres, 2);
+    if (odometer == null || litres == null) return null;
+    return {
+      // pruned against the vehicles below, so a dangling id becomes "unassigned"
+      // rather than taking a real measurement down with it
+      vehicleId: typeof v.vehicleId === 'string' ? v.vehicleId : null,
+      odometer,
+      litres,
+      // anything saved before the toggle existed was a full tank — that was the
+      // only thing the app could measure at the time
+      full: v.full !== false,
+    };
+  };
   const categories: Category[] = Array.isArray(parsed.categories)
     ? parsed.categories
         .filter((c: any) => c && typeof c.id === 'string')
@@ -648,6 +737,7 @@ function loadState(parsed: any): State {
           // everything saved before income categories existed was an expense one
           kind: c.kind === 'income' ? 'income' : 'expense',
           archived: c.archived === true,
+          fuel: c.fuel === true,
         }))
     : [];
   const transactions: Txn[] = Array.isArray(parsed.transactions)
@@ -664,6 +754,8 @@ function loadState(parsed: any): State {
           date: pastTs(t.date, Date.now()),
           accountId: typeof t.accountId === 'string' ? t.accountId : null,
           toAccountId: t.type === 'transfer' && typeof t.toAccountId === 'string' ? t.toAccountId : null,
+          // a fill only makes sense on money going out
+          fuel: t.type === 'expense' ? fuelOf(t.fuel) : null,
           origin: t.origin === 'salary' ? 'salary' : null,
         }))
     : [];
@@ -793,6 +885,25 @@ function loadState(parsed: any): State {
         })
     : [];
   const latest = incomeHistory.length ? incomeHistory[incomeHistory.length - 1] : null;
+  const vehicles: Vehicle[] = Array.isArray(parsed.vehicles)
+    ? parsed.vehicles
+        .filter((v: any) => v && typeof v.id === 'string')
+        .map((v: any) => ({
+          id: v.id,
+          plate: String(v.plate ?? 'Vehicle').slice(0, 20),
+          brand: typeof v.brand === 'string' ? v.brand.slice(0, 40) : '',
+          model: typeof v.model === 'string' ? v.model.slice(0, 40) : '',
+          note: typeof v.note === 'string' ? v.note.slice(0, 120) : '',
+          archived: v.archived === true,
+          createdAt: pastTs(v.createdAt, Date.now()),
+        }))
+    : [];
+  // A fill pointing at a vehicle that no longer exists keeps its numbers and
+  // loses only the attribution — the same rule a deleted vehicle follows.
+  const vehicleIds = new Set(vehicles.map((v) => v.id));
+  for (const t of transactions) {
+    if (t.fuel && t.fuel.vehicleId && !vehicleIds.has(t.fuel.vehicleId)) t.fuel = { ...t.fuel, vehicleId: null };
+  }
   const sweepGoalId = typeof parsed.sweepGoalId === 'string' && goalIds.has(parsed.sweepGoalId) ? parsed.sweepGoalId : null;
   // Risk calculator — a whitelist rebuild like everything above, so a field left
   // out here is dropped from every save on the next launch.
@@ -804,6 +915,9 @@ function loadState(parsed: any): State {
           name: String(a.name ?? 'Account').slice(0, 40),
           note: typeof a.note === 'string' ? a.note.slice(0, 120) : '',
           balance: amt(a.balance),
+          // anything unrecognised, and anything saved before currencies existed,
+          // is the app's own currency
+          currency: a.currency === 'USD' ? 'USD' : 'MYR',
           createdAt: pastTs(a.createdAt, Date.now()),
         }))
     : [];
@@ -854,6 +968,7 @@ function loadState(parsed: any): State {
     assetRecords,
     riskAccounts,
     riskPositions,
+    vehicles,
   };
 }
 
@@ -1108,15 +1223,22 @@ export const assetSeries = (s: State, points: number[], withLocked: boolean): nu
   if (points.length === 0) return [];
   const cur = mk(Date.now());
   const base = (withLocked ? goalsHeldTotal(s) : goalsSavedTotal(s)) + totalLeftToSpend(s);
-  const day = points.map(startOfDay);
+  // Midnight AFTER each point's own day. An event falls on a later day than
+  // point i exactly when its timestamp has reached that boundary — the same
+  // day-granular comparison as startOfDay(ts) > startOfDay(point), but worked
+  // out once per point instead of building two Date objects per transaction.
+  // That construction, not the arithmetic, is what this function costs.
+  const nextDay = points.map((p) => {
+    const d = new Date(p);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+  });
   const contrib = points.map(() => 0);
   // File an event against the LAST point that falls strictly before its day.
   // Everything at or after that point is then a single backwards running sum.
   const place = (ts: number, delta: number) => {
-    const d = startOfDay(ts);
     let lo = 0;
-    let hi = day.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (day[mid] < d) lo = mid + 1; else hi = mid; }
+    let hi = nextDay.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (nextDay[mid] <= ts) lo = mid + 1; else hi = mid; }
     if (lo > 0) contrib[lo - 1] += delta;
   };
   // `first` is seeded by EVERY transaction type, transfers and saves included,
@@ -1293,5 +1415,97 @@ export const riskExposure = (s: State, accountId: string) => {
     // A comparison, never pct > 100: an account with no balance but open
     // positions is as over-committed as it gets, and would score 0%.
     over: used > balance,
+  };
+};
+
+// --- fuel tracking ---
+// Vehicles still worth offering. An archived one keeps every fill it already has.
+export const liveVehicles = (s: State, keep?: string | null) =>
+  s.vehicles.filter((v) => !v.archived || v.id === keep);
+
+// How many fills name this vehicle. Above zero means deleting it would strip the
+// attribution off real measurements, so it is archived instead.
+export const fillCountFor = (s: State, vehicleId: string) =>
+  s.transactions.reduce((a, t) => a + (t.fuel && t.fuel.vehicleId === vehicleId ? 1 : 0), 0);
+
+// Every fill for one vehicle, oldest first — the order the odometer moved in.
+// Sorted by DATE, not by odometer: sorting by the reading would quietly repair a
+// typo by reordering history, where sorting by date leaves the impossible leg
+// visible so it can be reported and dropped.
+export type Fill = { txnId: string; date: number; amount: number; odometer: number; litres: number; full: boolean };
+export const fillsForVehicle = (s: State, vehicleId: string | null): Fill[] =>
+  s.transactions
+    .filter((t) => t.fuel != null && t.fuel.vehicleId === vehicleId)
+    .map((t) => ({ txnId: t.id, date: t.date, amount: t.amount, odometer: t.fuel!.odometer, litres: t.fuel!.litres, full: t.fuel!.full }))
+    .sort((a, b) => a.date - b.date || a.odometer - b.odometer);
+
+// The measurable stretches between two full tanks.
+//
+// Economy can only be known full-to-full: a part-fill leaves an unknown amount
+// already in the tank, so on its own it measures nothing. Its litres and its
+// cost are therefore carried forward and charged against the next full tank,
+// which is the distance they were actually burned over.
+//
+// `skipped` counts legs thrown away because the odometer did not move forward.
+// Reported rather than swallowed — that is a typo, and silently averaging it in
+// would move every figure on the page with no way to see why.
+export type FuelLeg = { at: number; txnId: string; distance: number; litres: number; cost: number };
+export const fuelLegs = (s: State, vehicleId: string | null): { legs: FuelLeg[]; skipped: number } => {
+  const legs: FuelLeg[] = [];
+  let skipped = 0;
+  let litres = 0;
+  let cost = 0;
+  let lastFull: Fill | null = null;
+  for (const f of fillsForVehicle(s, vehicleId)) {
+    // before the full-tank check: everything added since the last full tank
+    // belongs to the stretch that ends at the next one
+    litres += f.litres;
+    cost += f.amount;
+    if (!f.full) continue;
+    if (lastFull) {
+      const distance = f.odometer - lastFull.odometer;
+      if (distance > 0) legs.push({ at: f.date, txnId: f.txnId, distance, litres, cost });
+      else skipped++;
+    }
+    // the first full tank opens the first stretch and measures nothing itself
+    lastFull = f;
+    litres = 0;
+    cost = 0;
+  }
+  return { legs, skipped };
+};
+
+// Everything the hero card needs, over whichever legs are in scope.
+//
+// The totals are summed and THEN divided — never the mean of the per-leg
+// figures. Averaging ratios gives a 40km leg the same say as a 600km one, which
+// is a different question from "how far does a litre take me", and the answer is
+// wrong by however much the legs differ in length.
+export const fuelSummary = (legs: FuelLeg[]) => {
+  let distance = 0;
+  let litres = 0;
+  let cost = 0;
+  let best: FuelLeg | null = null;
+  let worst: FuelLeg | null = null;
+  for (const l of legs) {
+    distance += l.distance;
+    litres += l.litres;
+    cost += l.cost;
+    const e = l.distance / l.litres;
+    if (!best || e > best.distance / best.litres) best = l;
+    if (!worst || e < worst.distance / worst.litres) worst = l;
+  }
+  return {
+    legs: legs.length,
+    distance,
+    litres,
+    cost,
+    // null rather than 0 when there is nothing to divide: no reading yet is a
+    // different fact from a reading of zero, and only one of them is true here.
+    kmPerL: litres > 0 ? distance / litres : null,
+    lPer100km: distance > 0 ? (litres / distance) * 100 : null,
+    senPerKm: distance > 0 ? cost / distance : null,
+    best: best ? best.distance / best.litres : null,
+    worst: worst ? worst.distance / worst.litres : null,
   };
 };

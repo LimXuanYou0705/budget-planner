@@ -9,17 +9,20 @@ import { useStore, newId } from '../../store';
 import type { AddMode } from '../lib/txnType';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField, DateField } from '../components/inputs';
-import { AccountChips } from '../components/AccountPicker';
+import { AccountPill } from '../components/AccountPicker';
 import { GoalPill } from '../components/GoalPicker';
 import { CategoryPill } from '../components/CategoryPicker';
 import { TypePicker } from '../components/TypePicker';
+import { emptyFuelForm, fuelState, parseKm, parseLitres, fmtLitres, fmtKm } from '../lib/fuel';
+import type { FuelForm } from '../lib/fuel';
+import { FuelSheet } from './FuelSheet';
 import { useDialog } from '../components/Dialog';
 
 // The same five as the Add screen. 'payout' is stored as an ordinary expense
 // linked to a goal, so it is a mode here rather than a stored type.
 const TXN_TYPES = ['expense', 'income', 'transfer', 'save', 'payout'] as const;
 
-function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | null; onClose: () => void; openGoal: () => void; openCategory: () => void }) {
+function TxnSheet({ txnId, onClose, openGoal, openCategory, openVehicle }: { txnId: string | null; onClose: () => void; openGoal: () => void; openCategory: () => void; openVehicle?: () => void }) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const txn = txnId ? state.transactions.find((t) => t.id === txnId) : null;
@@ -34,6 +37,11 @@ function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | 
   const [date, setDate] = useState<number>(Date.now());
   const [accountId, setAccountId] = useState<string | null>(null);
   const [toAccountId, setToAccountId] = useState<string | null>(null);
+  // Editable here too. The petrol page tells you to check an odometer it thinks
+  // is wrong, so there has to be somewhere to correct it — otherwise the only
+  // fix is deleting the record and re-entering it.
+  const [fuel, setFuel] = useState<FuelForm>(() => emptyFuelForm(null, ''));
+  const [fuelOpen, setFuelOpen] = useState(false);
 
   useEffect(() => {
     if (txn) {
@@ -47,6 +55,20 @@ function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | 
       setDate(txn.date);
       setAccountId(txn.accountId ?? null); // ?? null — transactions saved before tagging existed
       setToAccountId(txn.toAccountId ?? null);
+      setFuel(
+        txn.fuel
+          ? {
+              vehicleId: txn.fuel.vehicleId,
+              odometer: String(txn.fuel.odometer),
+              litres: fmtLitres(txn.fuel.litres),
+              // shown to 3 places for the same reason the form computes it that
+              // way: RM78.93 over 38.5 L is 2.050, and 2.05 would not reproduce it
+              price: txn.fuel.litres > 0 ? String(Number((txn.amount / 100 / txn.fuel.litres).toFixed(3))) : '',
+              full: txn.fuel.full,
+              order: ['price', 'litres', 'cost'],
+            }
+          : emptyFuelForm(null, '')
+      );
     }
   }, [txnId]);
 
@@ -60,8 +82,11 @@ function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | 
     setType(t);
   };
   const goal = goalId ? state.goals.find((g) => g.id === goalId) ?? null : null;
+  const cat = catId ? state.categories.find((c) => c.id === catId) ?? null : null;
+  const wantsFuel = (type === 'expense' || type === 'payout') && !!cat?.fuel;
+  const fuelReady = fuelState(fuel);
   const transferOk = type !== 'transfer' || (!!accountId && !!toAccountId && accountId !== toAccountId);
-  const canSave = amt != null && transferOk && (!usesGoal || !!goal);
+  const canSave = amt != null && transferOk && (!usesGoal || !!goal) && !(wantsFuel && fuelReady === 'partial');
   const save = () => {
     if (!canSave || !txn) return;
     dispatch({
@@ -76,6 +101,11 @@ function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | 
         date,
         accountId,
         toAccountId: type === 'transfer' ? toAccountId : null,
+        // Cleared when the type or the category stops asking for a reading, so a
+        // measurement can never outlive the thing that gave it meaning.
+        fuel: wantsFuel && fuelReady === 'ready'
+          ? { vehicleId: fuel.vehicleId, odometer: parseKm(fuel.odometer), litres: parseLitres(fuel.litres), full: fuel.full }
+          : null,
       },
       // Always sent, so switching away from save/pay-out unpairs the row and
       // switching to one pairs it — including moving it to a different goal.
@@ -136,14 +166,37 @@ function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | 
       {type !== 'transfer' && type !== 'save' ? (
         <>
           <Text style={styles.fieldLabel}>Category</Text>
-          <CategoryPill value={catId} onChange={setCatId} kind={catKind} onCreate={openCategory} />
+          {/* In a row so it hugs its label. A direct child of the sheet's column
+              stretches to the full width, and CategoryPill's maxWidth then makes
+              it a constant 168px box whatever the name inside it. */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <CategoryPill value={catId} onChange={setCatId} kind={catKind} onCreate={openCategory} />
+            {wantsFuel ? (
+              <Pressable
+                onPress={() => { tick(); setFuelOpen(true); }}
+                style={[styles.pickerPill, fuelReady === 'ready'
+                  ? { borderColor: tint(C.primary, '66') }
+                  : { borderColor: tint(C.warn, '77'), backgroundColor: tint(C.warn, '14') }]}
+              >
+                <MaterialCommunityIcons name="gas-station" size={15} color={fuelReady === 'ready' ? C.primary : C.warn} />
+                <Text style={[styles.chipT, fuelReady !== 'ready' && { color: C.warn }]} numberOfLines={1}>
+                  {fuelReady === 'ready'
+                    ? `${fmtLitres(parseLitres(fuel.litres))} L · ${fmtKm(parseKm(fuel.odometer))}`
+                    : fuelReady === 'partial' ? 'Finish fuel details' : 'Fuel details'}
+                </Text>
+                <Ionicons name="chevron-forward" size={12} color={C.faint} />
+              </Pressable>
+            ) : null}
+          </View>
         </>
       ) : null}
 
       <Text style={styles.fieldLabel}>
         {type === 'income' ? 'Received into' : type === 'transfer' ? 'From' : type === 'save' ? 'Held in' : 'Paid from'}
       </Text>
-      <AccountChips value={accountId} onChange={setAccountId} />
+      <View style={{ flexDirection: 'row' }}>
+        <AccountPill value={accountId} onChange={setAccountId} label="Pick an account" />
+      </View>
       {type === 'save' ? (
         <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12, marginTop: 6 }}>
           Where the set-aside money is sitting. Its balance doesn't change — the money hasn't gone anywhere.
@@ -153,7 +206,9 @@ function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | 
       {type === 'transfer' ? (
         <>
           <Text style={styles.fieldLabel}>To</Text>
-          <AccountChips value={toAccountId} onChange={setToAccountId} />
+          <View style={{ flexDirection: 'row' }}>
+            <AccountPill value={toAccountId} onChange={setToAccountId} label="Destination" />
+          </View>
           {!transferOk ? <Text style={styles.errText}>Pick two different accounts for a transfer.</Text> : null}
         </>
       ) : null}
@@ -163,6 +218,16 @@ function TxnSheet({ txnId, onClose, openGoal, openCategory }: { txnId: string | 
 
       <Text style={styles.fieldLabel}>Date</Text>
       <DateField value={date} onChange={setDate} />
+
+      <FuelSheet
+        visible={fuelOpen}
+        onClose={() => setFuelOpen(false)}
+        form={fuel}
+        onForm={setFuel}
+        amount={amount}
+        onAmount={setAmount}
+        onCreateVehicle={openVehicle}
+      />
 
       <View style={{ marginTop: 22 }}>
         <GButton label="Save changes" icon="checkmark" onPress={save} disabled={!canSave} />

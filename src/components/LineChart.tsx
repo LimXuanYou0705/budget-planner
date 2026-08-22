@@ -30,11 +30,16 @@ function LineChart({
   labels,
   height = 140,
   caption,
+  format,
 }: {
   series: LineSeries[];
   labels: string[];
   height?: number;
   caption?: string;
+  // How an axis tick and a readout are written. Defaults to money, because most
+  // callers plot money — but a chart of km/L would otherwise label its axis
+  // "RM13.5", which is not a unit of anything.
+  format?: (v: number) => string;
 }) {
   const { hidden } = usePrivacy();
   const [W, setW] = useState(0);
@@ -130,7 +135,7 @@ function LineChart({
               if (v == null) return null;
               return (
                 <Text key={s.key} style={{ fontSize: 12.5, fontWeight: '800', color: s.color }}>
-                  {v < 0 ? '−' : ''}RM{hidden ? '••••' : money(Math.abs(v))}
+                  {hidden ? '••••' : (format ? format(v) : `${v < 0 ? '−' : ''}RM${money(Math.abs(v))}`)}
                 </Text>
               );
             })}
@@ -146,7 +151,7 @@ function LineChart({
         <View style={{ width: AXIS, height, justifyContent: 'space-between', marginTop: -5 }}>
           {sc.ticks.map((t, i) => (
             <Text key={i} style={{ fontSize: 9.5, fontWeight: '700', color: C.faint, textAlign: 'right', paddingRight: 6 }} numberOfLines={1}>
-              {hidden ? '••' : axisLabel(t)}
+              {hidden ? '••' : (format ? format(t) : axisLabel(t))}
             </Text>
           ))}
         </View>

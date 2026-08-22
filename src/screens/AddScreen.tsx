@@ -13,11 +13,14 @@ import { GoalPill } from '../components/GoalPicker';
 import { CategoryPill } from '../components/CategoryPicker';
 import { TypePicker } from '../components/TypePicker';
 import { peekLastPicked, loadLastPicked, rememberAccount, rememberGoal } from '../lib/lastPicked';
+import { emptyFuelForm, fuelState, parseKm, parseLitres, fmtLitres, fmtKm } from '../lib/fuel';
+import type { FuelForm } from '../lib/fuel';
+import { FuelSheet } from '../sheets/FuelSheet';
 import type { AddMode } from '../lib/txnType';
 
 const MODES = ['expense', 'income', 'transfer', 'save', 'payout'] as const;
 
-function AddScreen({ go, back, openCategory, openGoal }: any) {
+function AddScreen({ go, back, openCategory, openGoal, openVehicle }: any) {
   const { state, dispatch } = useStore();
   const [amount, setAmount] = useState('0');
   const [type, setType] = useState<AddMode>('expense');
@@ -28,6 +31,13 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
   const [note, setNote] = useState('');
   const [date, setDate] = useState<number>(Date.now());
   const [accountId, setAccountId] = useState<string | null>(() => peekLastPicked()?.accountId ?? null);
+  // The fuel block, drafted here and edited in its own sheet. Vehicle and price
+  // come from what you last chose; the odometer never does.
+  const [fuel, setFuel] = useState<FuelForm>(() => {
+    const p = peekLastPicked();
+    return emptyFuelForm(p?.vehicleId ?? null, p?.pricePerLitre ?? '');
+  });
+  const [fuelOpen, setFuelOpen] = useState(false);
   const [toAccountId, setToAccountId] = useState<string | null>(null);
   const parsedAmt = evalExpr(amount);
   const goal = goalId ? state.goals.find((g) => g.id === goalId) ?? null : null;
@@ -41,9 +51,16 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
     if ((t === 'income') !== (type === 'income')) setCatId(null);
     setType(t);
   };
+  // Only an expense in a flagged category asks for a fill. A pay-out is an
+  // expense too, so filling up out of a sinking fund is tracked like any other.
+  const cat = catId ? state.categories.find((c) => c.id === catId) ?? null : null;
+  const wantsFuel = (type === 'expense' || type === 'payout') && !!cat?.fuel;
+  const fuelReady = fuelState(fuel);
   // a transfer needs two distinct accounts, or it moves nothing
   const transferOk = type !== 'transfer' || (!!accountId && !!toAccountId && accountId !== toAccountId);
-  const canSave = parsedAmt != null && transferOk && (!usesGoal || !!goal);
+  // A fill with nothing entered is just a petrol expense and saves fine. A
+  // half-entered one claims a measurement the app cannot make, so it is refused.
+  const canSave = parsedAmt != null && transferOk && (!usesGoal || !!goal) && !(wantsFuel && fuelReady === 'partial');
   const hasOp = exprHasOp(amount);
   const display = hasOp ? fmtExpr(amount) : formatTyped(amount);
   const press = (k: string) => setAmount((p) => applyKey(p, k));
@@ -55,6 +72,11 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
     loadLastPicked().then((p) => {
       if (p.accountId && state.assetAccounts.some((a) => a.id === p.accountId && !a.archived)) setAccountId(p.accountId);
       if (p.goalId && state.goals.some((g) => g.id === p.goalId && !g.archived)) setGoalId(p.goalId);
+      setFuel((f) => ({
+        ...f,
+        vehicleId: p.vehicleId && state.vehicles.some((v) => v.id === p.vehicleId && !v.archived) ? p.vehicleId : f.vehicleId,
+        price: f.price || (p.pricePerLitre ?? ''),
+      }));
     });
   }, []);
 
@@ -65,6 +87,10 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
   const reset = () => {
     setAmount('0'); setNote(''); setCatId(null); setType('expense');
     setDate(Date.now()); setToAccountId(null);
+    // The vehicle and the price survive, like the account — they are the parts
+    // that repeat. The odometer and the litres are different every time.
+    const p = peekLastPicked();
+    setFuel(emptyFuelForm(p?.vehicleId ?? fuel.vehicleId, p?.pricePerLitre ?? fuel.price));
   };
 
   const save = () => {
@@ -89,13 +115,20 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
         type: 'saveToGoal',
         // no category, and no account movement: the money is set aside but still
         // sitting where it was. accountId only records WHERE it is sitting.
-        txn: { id: txnId, amount: amt, categoryId: null, type: 'save', note: note.trim() || goal.name, date, accountId, toAccountId: null, origin: null },
+        txn: { id: txnId, amount: amt, categoryId: null, type: 'save', note: note.trim() || goal.name, date, accountId, toAccountId: null, fuel: null, origin: null },
         entry: entry(amt),
       });
     } else if (type === 'payout' && goal) {
       dispatch({
         type: 'payFromGoal',
-        txn: { id: txnId, amount: amt, categoryId: catId, type: 'expense', note: note.trim() || goal.name, date, accountId, toAccountId: null, origin: null },
+        txn: {
+          id: txnId, amount: amt, categoryId: catId, type: 'expense', note: note.trim() || goal.name,
+          date, accountId, toAccountId: null,
+          fuel: wantsFuel && fuelReady === 'ready'
+            ? { vehicleId: fuel.vehicleId, odometer: parseKm(fuel.odometer), litres: parseLitres(fuel.litres), full: fuel.full }
+            : null,
+          origin: null,
+        },
         entry: entry(-amt),
       });
     } else {
@@ -111,6 +144,11 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
           date,
           accountId,
           toAccountId: type === 'transfer' ? toAccountId : null,
+          // Only a complete reading is stored. A blank one would be an object
+          // claiming to be a measurement while holding nothing.
+          fuel: wantsFuel && fuelReady === 'ready'
+            ? { vehicleId: fuel.vehicleId, odometer: parseKm(fuel.odometer), litres: parseLitres(fuel.litres), full: fuel.full }
+            : null,
           origin: null, // you logged this one yourself
         },
       });
@@ -167,6 +205,25 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
             {type !== 'save' ? (
               <CategoryPill value={catId} onChange={setCatId} kind={catKind} onCreate={() => openCategory(undefined, catKind)} />
             ) : null}
+            {/* Only when the category asks for it. It lives in this row because
+                the row is horizontal — a pill appearing here costs no vertical
+                space, so the pad below never moves. */}
+            {wantsFuel ? (
+              <Pressable
+                onPress={() => { tick(); setFuelOpen(true); }}
+                style={[styles.pickerPill, fuelReady === 'ready'
+                  ? { borderColor: tint(C.primary, '66') }
+                  : { borderColor: tint(C.warn, '77'), backgroundColor: tint(C.warn, '14') }]}
+              >
+                <MaterialCommunityIcons name="gas-station" size={15} color={fuelReady === 'ready' ? C.primary : C.warn} />
+                <Text style={[styles.chipT, fuelReady !== 'ready' && { color: C.warn }]} numberOfLines={1}>
+                  {fuelReady === 'ready'
+                    ? `${fmtLitres(parseLitres(fuel.litres))} L · ${fmtKm(parseKm(fuel.odometer))}`
+                    : fuelReady === 'partial' ? 'Finish fuel details' : 'Fuel details'}
+                </Text>
+                <Ionicons name="chevron-forward" size={12} color={C.faint} />
+              </Pressable>
+            ) : null}
             {usesGoal && !goal ? (
               <Text style={{ color: C.danger, fontWeight: '600', fontSize: 12 }}>
                 {type === 'save' ? 'Pick a goal to save into' : 'Pick a fund to pay from'}
@@ -192,6 +249,19 @@ function AddScreen({ go, back, openCategory, openGoal }: any) {
       <View style={{ flex: 1, minHeight: 8 }} />
 
       <CalcPad onKey={press} />
+
+      <FuelSheet
+        visible={fuelOpen}
+        onClose={() => setFuelOpen(false)}
+        form={fuel}
+        onForm={setFuel}
+        // Resolved, not raw. The pad lets you build "50+20", and parseFloat on
+        // that reads 50 — so the price per litre would come out of the wrong
+        // total. Opening the sheet folds the expression to its value.
+        amount={parsedAmt != null ? String(parsedAmt / 100) : ''}
+        onAmount={setAmount}
+        onCreateVehicle={openVehicle}
+      />
 
       <View style={{ marginTop: 10 }}>
         <GButton

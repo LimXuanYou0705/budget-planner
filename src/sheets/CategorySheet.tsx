@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Pressable, TextInput, ScrollView } from 'react-native';
+import { View, Pressable, TextInput, ScrollView, Switch } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, tint, PALETTE, ICONS } from '../../theme';
@@ -22,6 +22,7 @@ function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: st
   const [budget, setBudget] = useState('');
   const [icon, setIcon] = useState(ICONS[0]);
   const [color, setColor] = useState<string>(PALETTE[0]);
+  const [fuel, setFuel] = useState(false);
 
   useEffect(() => {
     if (sheet.open) {
@@ -29,6 +30,7 @@ function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: st
       setBudget(editing ? String(editing.budget / 100) : '');
       setIcon(editing?.icon ?? ICONS[0]);
       setColor(editing?.color ?? PALETTE[0]);
+      setFuel(editing?.fuel ?? false);
     }
   }, [sheet.open]);
 
@@ -40,8 +42,8 @@ function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: st
   const save = () => {
     if (!nameOk) return;
     const b = parseNonNeg(budget);
-    if (editing) dispatch({ type: 'updateCategory', id: editing.id, patch: { name: name.trim(), budget: b, icon, color } });
-    else dispatch({ type: 'addCategory', category: { id: newId(), name: name.trim(), budget: b, icon, color, kind, archived: false } });
+    if (editing) dispatch({ type: 'updateCategory', id: editing.id, patch: { name: name.trim(), budget: b, icon, color, fuel } });
+    else dispatch({ type: 'addCategory', category: { id: newId(), name: name.trim(), budget: b, icon, color, kind, archived: false, fuel } });
     onClose();
   };
   const archive = () => {
@@ -106,6 +108,30 @@ function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: st
           <Pressable key={p} onPress={() => setColor(p)} style={[styles.swatch, { backgroundColor: p }, color === p && styles.swatchOn]} />
         ))}
       </View>
+
+      {/* Spending only. Income never buys fuel, and offering the switch there
+          would imply a reading the app could never take. */}
+      {!isIncome ? (
+        <View style={[styles.histRow, { marginTop: 20, alignItems: 'flex-start' }]}>
+          <View style={[styles.rowIc, { backgroundColor: tint(fuel ? C.primary : C.muted, '18'), marginRight: 0 }]}>
+            <MaterialCommunityIcons name={fuel ? 'gas-station' : 'gas-station-outline'} size={18} color={fuel ? C.primary : C.muted} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.histMonth}>Track fuel economy</Text>
+            <Text style={[styles.histSub, { lineHeight: 16 }]}>
+              {fuel
+                ? 'Spending here also asks for the odometer and the litres, so km/L can be worked out.'
+                : 'Turn on for the category you fill up under — Petrol, Diesel.'}
+            </Text>
+          </View>
+          <Switch
+            value={fuel}
+            onValueChange={setFuel}
+            trackColor={{ true: C.primary, false: C.line }}
+            thumbColor="#fff"
+          />
+        </View>
+      ) : null}
 
       <View style={{ marginTop: 22 }}>
         <GButton label={editing ? 'Save changes' : 'Create category'} icon="checkmark" onPress={save} disabled={!nameOk} />

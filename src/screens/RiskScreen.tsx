@@ -7,6 +7,7 @@ import { styles } from '../theme/styles';
 import { SHORT } from '../lib/format';
 import { useKeepScroll } from '../lib/keepScroll';
 import { fmtCount, pctLabel } from '../lib/risk';
+import { symbolOf } from '../lib/currency';
 import { useAmount } from '../lib/privacy';
 import { useStore, positionsIn, positionMargin, riskExposure } from '../../store';
 import type { RiskPosition } from '../../store';
@@ -38,7 +39,7 @@ const colorFor = (id: string) => {
 
 // One open position: what it is, the working behind its margin, and what share
 // of the account's committed margin it accounts for.
-function PositionRow({ position, total, onPress }: { position: RiskPosition; total: number; onPress: () => void }) {
+function PositionRow({ position, total, cur, onPress }: { position: RiskPosition; total: number; cur: string; onPress: () => void }) {
   const amt = useAmount();
   const margin = positionMargin(position);
   const color = colorFor(position.id);
@@ -54,7 +55,7 @@ function PositionRow({ position, total, onPress }: { position: RiskPosition; tot
         {/* The working, not just the answer — so a wrong figure can be traced
             to the field that caused it without opening the form. */}
         <Text style={styles.histSub} numberOfLines={1}>
-          RM{amt(position.price)} × {fmtCount(position.multiplier)} × {fmtCount(position.quantity)}
+          {cur}{amt(position.price)} × {fmtCount(position.multiplier)} × {fmtCount(position.quantity)}
         </Text>
         {position.note ? (
           <Text style={[styles.histSub, { color: C.inkSoft }]} numberOfLines={2}>{position.note}</Text>
@@ -62,7 +63,7 @@ function PositionRow({ position, total, onPress }: { position: RiskPosition; tot
         <Text style={[styles.histSub, { color: C.faint }]} numberOfLines={1}>Opened {stampLabel(position.createdAt)}</Text>
       </View>
       <View style={{ alignItems: 'flex-end' }}>
-        <Text style={styles.histAmt}>RM{amt(margin)}</Text>
+        <Text style={styles.histAmt}>{cur}{amt(margin)}</Text>
         <Text style={[styles.histSub, { color, fontWeight: '800' }]}>{pctLabel(margin, total)}</Text>
       </View>
     </PressableScale>
@@ -120,6 +121,8 @@ function RiskScreen({
     );
   }
 
+  // Every figure on this page is labelled in the account's own currency.
+  const cur = symbolOf(account.currency);
   const positions = positionsIn(state, account.id);
   const { balance, used, free, pct, over } = riskExposure(state, account.id);
   const slices: Slice[] = positions.map((p) => ({
@@ -157,10 +160,10 @@ function RiskScreen({
           style={[styles.stat, shadow.md]}
         >
           <Text style={styles.statLabel}>Total margin · {positions.length} position{positions.length === 1 ? '' : 's'}</Text>
-          <Text style={styles.statBig}>RM {amt(used)}</Text>
+          <Text style={styles.statBig}>{cur} {amt(used)}</Text>
           <Text style={styles.statSub}>
             {balance > 0
-              ? `${Math.round(pct)}% of your RM${amt(balance)} balance`
+              ? `${Math.round(pct)}% of your ${cur}${amt(balance)} balance`
               : 'No balance set on this account yet'}
           </Text>
           {/* The same white-on-gradient track Home uses for its month. Clamped
@@ -178,7 +181,7 @@ function RiskScreen({
           {balance > 0 || used > 0 ? (
             <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.2)' }}>
               <Text style={styles.heroStatL}>{over ? 'Over your balance by' : 'Room left before you are over'}</Text>
-              <Text style={[styles.heroStatV, { fontSize: 17, marginTop: 2 }]}>RM{amt(Math.abs(free))}</Text>
+              <Text style={[styles.heroStatV, { fontSize: 17, marginTop: 2 }]}>{cur}{amt(Math.abs(free))}</Text>
             </View>
           ) : null}
         </LinearGradient>
@@ -198,8 +201,8 @@ function RiskScreen({
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 14.5, fontWeight: '800', color: C.danger }}>High risk — this is not healthy</Text>
               <Text style={{ fontSize: 13, fontWeight: '600', color: C.inkSoft, lineHeight: 19, marginTop: 5 }}>
-                Your open positions tie up RM{amt(used)}, which is RM{amt(-free)} more than this account holds
-                {balance > 0 ? ` (RM${amt(balance)})` : ''}. Sell some lots to bring the margin back under your balance.
+                Your open positions tie up {cur}{amt(used)}, which is {cur}{amt(-free)} more than this account holds
+                {balance > 0 ? ` (${cur}${amt(balance)})` : ''}. Sell some lots to bring the margin back under your balance.
               </Text>
             </View>
           </View>
@@ -209,7 +212,7 @@ function RiskScreen({
           <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
             <View style={{ flex: 1 }}>
               <Text style={styles.savTotLabel}>ACCOUNT BALANCE</Text>
-              <Text style={styles.savTotBig}>RM{amt(balance)}</Text>
+              <Text style={styles.savTotBig}>{cur}{amt(balance)}</Text>
               {account.note ? (
                 <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18, marginTop: 4 }}>{account.note}</Text>
               ) : null}
@@ -229,7 +232,7 @@ function RiskScreen({
           <Card style={{ marginTop: 16 }}>
             <Text style={styles.savTotLabel}>WHERE THE MARGIN SITS</Text>
             <View style={{ marginTop: 2 }}>
-              <SplitBar slices={slices} />
+              <SplitBar slices={slices} cur={cur} />
             </View>
           </Card>
         ) : null}
@@ -239,7 +242,7 @@ function RiskScreen({
             <Text style={[styles.sectionT, { marginTop: 24, marginBottom: 12, marginHorizontal: 4 }]}>Positions</Text>
             <View style={{ gap: 8 }}>
               {positions.map((p) => (
-                <PositionRow key={p.id} position={p} total={used} onPress={() => openPosition(p.id)} />
+                <PositionRow key={p.id} position={p} total={used} cur={cur} onPress={() => openPosition(p.id)} />
               ))}
             </View>
           </>

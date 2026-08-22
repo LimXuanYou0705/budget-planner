@@ -220,7 +220,9 @@ export const toSlices = (split: { byCat: { id: string; name: string; color: stri
   { key: 'residual', name: 'Not attributed', color: C.muted, amount: split.residual },
 ];
 
-function SplitBar({ slices }: { slices: Slice[] }) {
+// `cur` is the symbol on each legend figure — the app's own unless a caller is
+// showing something denominated elsewhere, like a trading account.
+function SplitBar({ slices, cur = 'RM' }: { slices: Slice[]; cur?: string }) {
   const amt = useAmount();
   const shown = slices.filter((s) => s.amount > 0);
   if (shown.length === 0) return null;
@@ -239,7 +241,7 @@ function SplitBar({ slices }: { slices: Slice[] }) {
             {/* The share stays readable when amounts are hidden — a proportion
                 gives nothing away, and the bar is showing it anyway. */}
             <Text style={[styles.savLegendT, { flexShrink: 1 }]}>
-              {s.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{amt(s.amount)} · {pct(s.amount)}</Text>
+              {s.name} <Text style={{ color: C.muted, fontWeight: '600' }}>{cur}{amt(s.amount)} · {pct(s.amount)}</Text>
             </Text>
           </View>
         ))}

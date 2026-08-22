@@ -18,7 +18,7 @@ import { ArchiveSheet } from '../sheets/ArchiveSheet';
 import { WhatsNewSheet } from '../sheets/WhatsNewSheet';
 import { APP_VERSION } from '../lib/release';
 
-function ProfileScreen({ openIncome, go, openAssets, openRisk }: any) {
+function ProfileScreen({ openIncome, go, openAssets, openRisk, openVehicle, openPetrol }: any) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [histOpen, setHistOpen] = useState(false);
@@ -186,6 +186,23 @@ function ProfileScreen({ openIncome, go, openAssets, openRisk }: any) {
         <Row icon="sparkles-outline" label="What's new" onPress={() => setWhatsNewOpen(true)} />
         <View style={styles.setDivider} />
         <Row icon="information-circle-outline" label="Budget Planner" value={`v${APP_VERSION}`} />
+      </Card>
+
+      {/* Vehicles are setup for the fuel tracking, so they sit with the thing
+          they configure rather than in the general settings list. */}
+      <Card style={{ paddingVertical: 14, marginTop: 16 }}>
+        <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 6, marginLeft: 2, letterSpacing: 0.5 }}>FUEL</Text>
+        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18, marginLeft: 2, marginBottom: 4 }}>
+          Add what you fill up, then switch on fuel tracking for your petrol category. The odometer and litres you log are what make km/L knowable.
+        </Text>
+        <Row
+          icon="car-outline"
+          label="Vehicles"
+          value={state.vehicles.length ? `${state.vehicles.length}` : 'None yet'}
+          onPress={() => openVehicle()}
+        />
+        <View style={styles.setDivider} />
+        <Row icon="speedometer-outline" label="Fuel economy" onPress={openPetrol} />
       </Card>
 
       {/* A sub-app, in its own card rather than in the list above, because it

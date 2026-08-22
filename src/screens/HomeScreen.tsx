@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { View, ScrollView, StyleSheet, Pressable } from 'react-native';
+import React, { useState, useMemo, useCallback, useEffect, useRef, memo } from 'react';
+import { View, ScrollView, StyleSheet, Pressable, FlatList, Platform, Animated, Easing } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,6 +17,94 @@ import { MonthCalendar } from '../components/MonthCalendar';
 import { TypeFilter, AccountFilter, matchesType, matchesAccount } from '../components/TxnFilters';
 import type { TxnFilter, AcctFilter } from '../components/TxnFilters';
 import FlipCard from '../../FlipCard';
+
+// One day's records, as the month is grouped for both the list and the grid.
+type DayGroup = { key: string; ts: number; items: Txn[]; income: number; expense: number };
+
+// A stable empty list, so switching to the calendar hands the FlatList the same
+// array every render instead of a fresh one that reads as new data.
+const NO_DAYS: DayGroup[] = [];
+
+// How many days the list builds before it first paints. Also how many rise in:
+// past this point a day only mounts because you scrolled to it.
+const FIRST_PASS = 5;
+
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const dayLabel = (ts: number) => {
+  const d = new Date(ts); const now = new Date();
+  const same = (a: Date, b: Date) => a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+  const yest = new Date(now); yest.setDate(now.getDate() - 1);
+  if (same(d, now)) return 'Today';
+  if (same(d, yest)) return 'Yesterday';
+  return `${WD[d.getDay()]}, ${d.getDate()} ${SHORT[d.getMonth()]}`;
+};
+
+// Its own memoised component so the list can skip the days that did not change.
+// Every prop is either a stable reference from the store or a useCallback, which
+// is what makes the memo worth having — a fresh closure per render would defeat
+// it entirely.
+const DayCard = memo(function DayCard({ g, open, index, categories, accounts, goalOf, onToggle, onOpenTxn }: {
+  g: DayGroup;
+  open: boolean;
+  index: number;
+  categories: any[];
+  accounts: any[];
+  goalOf: Map<string, any>;
+  onToggle: (key: string) => void;
+  onOpenTxn: (id: string) => void;
+}) {
+  const net = g.income - g.expense;
+  const netColor = net > 0 ? C.positive : net < 0 ? C.inkSoft : C.muted;
+  // Only the days in the first pass rise in, and only on the frame they mount.
+  // A day that appears later appeared because you scrolled to it, and fading
+  // that in reads as the list struggling to keep up rather than as polish.
+  const rise = index < FIRST_PASS;
+  const anim = useRef(new Animated.Value(rise ? 0 : 1)).current;
+  useEffect(() => {
+    if (!rise) return;
+    const a = Animated.timing(anim, {
+      toValue: 1,
+      duration: 190,
+      delay: index * 35,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    a.start();
+    return () => a.stop();
+    // mount only: collapsing a day must not replay it
+  }, []);
+  return (
+    <Animated.View
+      style={{
+        marginBottom: 6,
+        opacity: anim,
+        transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }],
+      }}
+    >
+      <Pressable onPress={() => onToggle(g.key)} style={styles.dayHeader}>
+        <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={15} color={C.muted} />
+        <Text style={styles.dayHeaderT}>{dayLabel(g.ts)}</Text>
+        <Text style={styles.dayCount}>{g.items.length}</Text>
+        <View style={styles.flex} />
+        <Text style={[styles.daySum, { color: netColor }]}>
+          {net > 0 ? '+' : net < 0 ? '−' : ''}RM{money(Math.abs(net))}
+        </Text>
+      </Pressable>
+      {open ? (
+        <Card style={{ paddingHorizontal: 14, paddingVertical: 4 }}>
+          {g.items.map((t, i) => (
+            <View key={t.id}>
+              {i > 0 ? <View style={styles.txnSep} /> : null}
+              <Pressable onPress={() => { tick(); onOpenTxn(t.id); }}>
+                <TxnRow t={t} categories={categories} accounts={accounts} goalOf={goalOf} showDate={false} />
+              </Pressable>
+            </View>
+          ))}
+        </Card>
+      ) : null}
+    </Animated.View>
+  );
+});
 
 function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn, month, setMonth, openAdd, openAssets, openTransactions }: any) {
   const { state } = useStore();
@@ -94,10 +182,12 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
 
   // collapsed days, keyed by day. Empty = everything expanded.
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const toggleDay = (key: string) => {
+  // Stable across renders — a fresh closure here would make DayCard's memo
+  // useless, since every row would see a changed prop on every render.
+  const toggleDay = useCallback((key: string) => {
     tick();
     setCollapsed((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; });
-  };
+  }, []);
   const allCollapsed = days.length > 0 && days.every((d) => collapsed.has(d.key));
   const toggleAll = () => { tick(); setCollapsed(allCollapsed ? new Set<string>() : new Set(days.map((d) => d.key))); };
 
@@ -111,6 +201,20 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
     setCollapsed(new Set(days.filter((d) => d.key !== key).map((d) => d.key)));
     setView('list');
   };
+
+  // Stepping to another month paints the hero on its own first, and lets the
+  // rows arrive on the next frame. React commits a render in one piece, so
+  // without this the new figure could not appear until every row beneath it had
+  // been built — the whole reason the change felt slow. The one held-back frame
+  // is what the rows then rise into, so the wait reads as the page arriving
+  // rather than as the page stalling.
+  const [shownMonth, setShownMonth] = useState(ym);
+  useEffect(() => {
+    if (shownMonth === ym) return;
+    const id = requestAnimationFrame(() => setShownMonth(ym));
+    return () => cancelAnimationFrame(id);
+  }, [ym, shownMonth]);
+  const rowsReady = shownMonth === ym;
 
   // Which figure the grid puts on a day follows the chip row above it. On All
   // that is the day's net — the answer to "did this day cost me or pay me" —
@@ -128,16 +232,6 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
     : filter === 'all' ? "Shaded by the day's net. Tap a day to open it."
     : 'Shaded by how much moved. Tap a day to open it.';
 
-  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const dayLabel = (ts: number) => {
-    const d = new Date(ts); const now = new Date();
-    const same = (a: Date, b: Date) => a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
-    const yest = new Date(now); yest.setDate(now.getDate() - 1);
-    if (same(d, now)) return 'Today';
-    if (same(d, yest)) return 'Yesterday';
-    return `${WD[d.getDay()]}, ${d.getDate()} ${SHORT[d.getMonth()]}`;
-  };
-
   const actions: { icon: IconName; label: string; on: () => void }[] = [
     { icon: 'add', label: 'Add', on: openAdd },
     { icon: 'cash-outline', label: 'Income', on: openIncome },
@@ -148,9 +242,12 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
     { icon: 'stats-chart-outline', label: 'Stats', on: () => go('insights') },
   ];
 
-  return (
+  // Everything above the day list. Handed to the FlatList as an element rather
+  // than a component, so it re-renders in place instead of remounting — a
+  // remount here would tear down the hero and the filter chips on every keypress
+  // the page makes.
+  const header = (
     <>
-    <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <View>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -326,46 +423,13 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
             </Pressable>
           </View>
 
+          {/* Same horizontal padding as a day card below, so the grid lines up
+              with the rows it stands in for. */}
           {view === 'calendar' ? (
-            // Same horizontal padding as a day card below, so the grid lines up
-            // with the rows it stands in for.
             <Card style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
               <MonthCalendar month={month} days={calDays} caption={calCaption} onPickDay={openDay} />
             </Card>
-          ) : days.map((g) => {
-            const open = !collapsed.has(g.key);
-            const net = g.income - g.expense;
-            const netColor = net > 0 ? C.positive : net < 0 ? C.inkSoft : C.muted;
-            return (
-              <View key={g.key} style={{ marginBottom: 6 }}>
-                <Pressable onPress={() => toggleDay(g.key)} style={styles.dayHeader}>
-                  <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={15} color={C.muted} />
-                  <Text style={styles.dayHeaderT}>{dayLabel(g.ts)}</Text>
-                  <Text style={styles.dayCount}>{g.items.length}</Text>
-                  <View style={styles.flex} />
-                  <Text style={[styles.daySum, { color: netColor }]}>
-                    {net > 0 ? '+' : net < 0 ? '−' : ''}RM{money(Math.abs(net))}
-                  </Text>
-                </Pressable>
-                {open ? (
-                  <Card style={{ paddingHorizontal: 14, paddingVertical: 4 }}>
-                    {g.items.map((t, i) => (
-                      <View key={t.id}>
-                        {i > 0 ? <View style={styles.txnSep} /> : null}
-                        <Pressable onPress={() => { tick(); openTxn(t.id); }}>
-                          <TxnRow t={t} categories={state.categories} accounts={state.assetAccounts} goalOf={goalOf} showDate={false} />
-                        </Pressable>
-                      </View>
-                    ))}
-                  </Card>
-                ) : null}
-              </View>
-            );
-          })}
-
-          <PressableScale onPress={openTransactions} style={[styles.row, shadow.sm, { marginTop: 10, justifyContent: 'center' }]}>
-            <Text style={{ color: C.primary, fontWeight: '700', fontSize: 13.5 }}>All transactions →</Text>
-          </PressableScale>
+          ) : null}
         </>
       ) : (
         <Card style={{ paddingVertical: 8 }}>
@@ -378,8 +442,53 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
           )}
         </Card>
       )}
-    </ScrollView>
     </>
+  );
+
+  // The whole page is the list, with everything else as its header and footer.
+  // It used to be a plain ScrollView, which mounted every row of the month at
+  // once: a hundred-transaction month built roughly 740 views before it could
+  // paint, which is what made stepping between months feel slow. The arithmetic
+  // was never the problem — it measures well under a millisecond.
+  return (
+    <FlatList
+      style={styles.flex}
+      contentContainerStyle={styles.scroll}
+      showsVerticalScrollIndicator={false}
+      data={view === 'calendar' || !rowsReady ? NO_DAYS : days}
+      keyExtractor={(g) => g.key}
+      ListHeaderComponent={header}
+      ListFooterComponent={
+        // Held back with the rows, or it would sit directly under the hero for a
+        // frame and then get shoved down the page as they arrive.
+        listed.length > 0 && (view === 'calendar' || rowsReady) ? (
+          <PressableScale onPress={openTransactions} style={[styles.row, shadow.sm, { marginTop: 10, justifyContent: 'center' }]}>
+            <Text style={{ color: C.primary, fontWeight: '700', fontSize: 13.5 }}>All transactions →</Text>
+          </PressableScale>
+        ) : null
+      }
+      // A day is one row here, and an expanded day carries all its records, so
+      // these are deliberately smaller than a flat list of transactions would use.
+      initialNumToRender={FIRST_PASS}
+      maxToRenderPerBatch={FIRST_PASS}
+      windowSize={9}
+      removeClippedSubviews={Platform.OS === 'android'}
+      // Collapsing a day, renaming a category or repairing a goal link changes
+      // what a row renders without changing `days`, so the list has to be told.
+      extraData={{ collapsed, categories: state.categories, goalOf }}
+      renderItem={({ item: g, index }) => (
+        <DayCard
+          g={g}
+          index={index}
+          open={!collapsed.has(g.key)}
+          categories={state.categories}
+          accounts={state.assetAccounts}
+          goalOf={goalOf}
+          onToggle={toggleDay}
+          onOpenTxn={openTxn}
+        />
+      )}
+    />
   );
 }
 

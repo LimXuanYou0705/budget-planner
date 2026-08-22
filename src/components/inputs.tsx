@@ -179,7 +179,10 @@ function CalcPad({ onKey }: { onKey: (k: string) => void }) {
   );
 }
 
-function AmountField({ value, onChangeText, placeholder = '0', label, big, suffix }: { value: string; onChangeText: (s: string) => void; placeholder?: string; label?: string; big?: boolean; suffix?: string }) {
+// `cur` is the symbol shown beside the figure. It defaults to the app's own
+// currency; a trading account denominated in something else passes its own, and
+// nothing is converted — see lib/currency.
+function AmountField({ value, onChangeText, placeholder = '0', label, big, suffix, cur = 'RM' }: { value: string; onChangeText: (s: string) => void; placeholder?: string; label?: string; big?: boolean; suffix?: string; cur?: string }) {
   const [open, setOpen] = useState(false);
   const [expr, setExpr] = useState('0');
   // Blur whatever text field you were in BEFORE the pad opens. A React Native
@@ -202,7 +205,7 @@ function AmountField({ value, onChangeText, placeholder = '0', label, big, suffi
   return (
     <>
       <Pressable onPress={openPad} style={big ? styles.bigInput : styles.field}>
-        <Text style={big ? styles.bigInputCur : { color: C.muted, fontWeight: '700', marginRight: 6 }}>RM</Text>
+        <Text style={big ? styles.bigInputCur : { color: C.muted, fontWeight: '700', marginRight: 6 }}>{cur}</Text>
         <Text style={[big ? styles.bigInputField : styles.fieldInline, !shown && { color: C.faint }]} numberOfLines={1}>
           {shown ? formatTyped(value) : placeholder}
         </Text>
@@ -213,8 +216,8 @@ function AmountField({ value, onChangeText, placeholder = '0', label, big, suffi
           <Text style={styles.calcLabel}>{label || 'Enter amount'}</Text>
           <PressableScale onPress={closePad}><Text style={styles.calcDone}>Done</Text></PressableScale>
         </View>
-        <Text style={styles.calcExpr} numberOfLines={1} adjustsFontSizeToFit>RM {fmtExpr(expr)}</Text>
-        <Text style={styles.calcResult}>{exprHasOp(expr) ? (result != null ? `= RM ${money(result)}` : 'keep typing…') : ' '}</Text>
+        <Text style={styles.calcExpr} numberOfLines={1} adjustsFontSizeToFit>{cur} {fmtExpr(expr)}</Text>
+        <Text style={styles.calcResult}>{exprHasOp(expr) ? (result != null ? `= ${cur} ${money(result)}` : 'keep typing…') : ' '}</Text>
         <CalcPad onKey={onKey} />
       </SheetShell>
     </>

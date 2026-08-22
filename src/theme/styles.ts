@@ -89,7 +89,13 @@ const makeStyles = () => StyleSheet.create({
   pill: { backgroundColor: C.primarySoft, paddingVertical: 7, paddingHorizontal: 13, borderRadius: 11 },
   pillT: { color: C.primary, fontWeight: '800', fontSize: 13 },
 
-  seg: { flexDirection: 'row', backgroundColor: C.card, borderRadius: 16, padding: 5, marginTop: 6, marginBottom: 8, ...shadow.sm },
+  // The border is load-bearing, not decoration. Nothing else in this control
+  // draws an edge: what reads as a box is the C.card fill plus shadow.sm, whose
+  // offset is purely vertical. On a page that fill sits on C.bg and reads as a
+  // surface — but inside a sheet the surface is ALSO C.card, so the fill shows
+  // no edge at all and the sheet's ScrollView clips the horizontal shadow,
+  // leaving shading on the top and bottom only.
+  seg: { flexDirection: 'row', backgroundColor: C.card, borderRadius: 16, borderWidth: 1, borderColor: C.line, padding: 5, marginTop: 6, marginBottom: 8, ...shadow.sm },
   segItem: { flex: 1 },
   segActive: { borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   segActiveT: { color: '#fff', fontWeight: '800', fontSize: 14 },

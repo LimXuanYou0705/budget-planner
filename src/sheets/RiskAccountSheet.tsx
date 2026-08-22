@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { View, Pressable, TextInput } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { colors as C, money, tint } from '../../theme';
+import { colors as C, gradient as G, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
-import { parseNonNeg } from '../lib/format';
+import { parseNonNeg, tick } from '../lib/format';
+import { CURRENCIES, symbolOf } from '../lib/currency';
 import { useStore, newId, positionsIn, riskExposure } from '../../store';
+import type { RiskCurrency } from '../../store';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField } from '../components/inputs';
 import { useDialog } from '../components/Dialog';
@@ -31,12 +34,15 @@ function RiskAccountSheet({
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [balance, setBalance] = useState('');
+  const [currency, setCurrency] = useState<RiskCurrency>('MYR');
+  const cur = symbolOf(currency);
 
   useEffect(() => {
     if (sheet.open) {
       setName(editing?.name ?? '');
       setNote(editing?.note ?? '');
       setBalance(editing && editing.balance ? String(editing.balance / 100) : '');
+      setCurrency(editing?.currency ?? 'MYR');
     }
   }, [sheet.open]);
 
@@ -52,13 +58,13 @@ function RiskAccountSheet({
     if (!nameOk) return;
     const sen = parseNonNeg(balance);
     if (editing) {
-      dispatch({ type: 'updateRiskAccount', id: editing.id, patch: { name: name.trim(), note: note.trim(), balance: sen } });
+      dispatch({ type: 'updateRiskAccount', id: editing.id, patch: { name: name.trim(), note: note.trim(), balance: sen, currency } });
       onSaved?.(editing.id);
     } else {
       const id = newId();
       dispatch({
         type: 'addRiskAccount',
-        account: { id, name: name.trim(), note: note.trim(), balance: sen, createdAt: Date.now() },
+        account: { id, name: name.trim(), note: note.trim(), balance: sen, currency, createdAt: Date.now() },
       });
       onSaved?.(id);
     }
@@ -110,14 +116,41 @@ function RiskAccountSheet({
         maxLength={120}
       />
 
+      {/* Two options, so a segmented control rather than a sheet to open. It
+          changes what every figure in this account is labelled — nothing is
+          converted, because nothing here is ever compared against money outside
+          the account. */}
+      <Text style={styles.fieldLabel}>Currency</Text>
+      <View style={styles.seg}>
+        {CURRENCIES.map((c) => {
+          const on = currency === c.key;
+          return (
+            <Pressable key={c.key} style={styles.segItem} onPress={() => { tick(); setCurrency(c.key); }}>
+              {on ? (
+                <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={styles.segActive}>
+                  <Text style={styles.segActiveT}>{c.symbol} {c.label}</Text>
+                </LinearGradient>
+              ) : (
+                <View style={styles.segIdle}><Text style={styles.segIdleT}>{c.symbol} {c.label}</Text></View>
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+      {editing && editing.currency !== currency ? (
+        <Text style={{ color: C.warn, fontWeight: '700', fontSize: 12, marginTop: 8, marginLeft: 4, lineHeight: 17 }}>
+          The figures already in this account keep their numbers — only the symbol changes. Retype them if they were in {symbolOf(editing.currency)}.
+        </Text>
+      ) : null}
+
       <Text style={styles.fieldLabel}>Balance · the equity behind your positions</Text>
-      <AmountField value={balance} onChangeText={setBalance} label="Account balance" />
+      <AmountField value={balance} onChangeText={setBalance} label="Account balance" cur={cur} />
 
       {wouldBeOver ? (
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: tint(C.danger, '18'), borderRadius: 14, padding: 13, marginTop: 14 }}>
           <Ionicons name="alert-circle" size={16} color={C.danger} style={{ marginTop: 1 }} />
           <Text style={{ flex: 1, color: C.inkSoft, fontWeight: '600', fontSize: 12.5, lineHeight: 18 }}>
-            Your {open} open position{open === 1 ? '' : 's'} tie{open === 1 ? 's' : ''} up RM{money(exposure!.used)} — more
+            Your {open} open position{open === 1 ? '' : 's'} tie{open === 1 ? 's' : ''} up {cur}{money(exposure!.used)} — more
             than this balance. Saving leaves the account over-committed.
           </Text>
         </View>
