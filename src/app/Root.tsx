@@ -34,6 +34,7 @@ import { RiskAccountPickSheet } from '../sheets/RiskAccountPickSheet';
 import { RiskAccountSheet } from '../sheets/RiskAccountSheet';
 import { RiskPositionSheet } from '../sheets/RiskPositionSheet';
 import { VehicleSheet } from '../sheets/VehicleSheet';
+import { VehiclePickSheet } from '../sheets/VehiclePickSheet';
 
 function Root() {
   const { state, dispatch } = useStore();
@@ -91,7 +92,12 @@ function Root() {
   // Insights title row, and the vehicle sheet is reachable from three places —
   // Profile, the fuel form, and the petrol page's empty state.
   const [vehSheet, setVehSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
+  // Two doors, on purpose. Profile opens the LIST, because managing vehicles
+  // means seeing the ones you have; the fuel form and the petrol empty state
+  // open the form straight away, because there the answer is always "another".
+  const [vehPick, setVehPick] = useState(false);
   const openVehicle = (id?: string) => setVehSheet({ open: true, editId: id });
+  const openVehicleList = () => setVehPick(true);
   const [petrolFrom, setPetrolFrom] = useState('insights');
   const openPetrol = (from = 'insights') => { setPetrolFrom(from); setTab('petrol'); };
 
@@ -143,6 +149,7 @@ function Root() {
       if (riskAccSheet.open) { setRiskAccSheet({ open: false }); return true; }
       if (riskPick) { setRiskPick(false); return true; }
       if (vehSheet.open) { setVehSheet({ open: false }); return true; }
+      if (vehPick) { setVehPick(false); return true; }
       if (incomeOpen) { setIncomeOpen(false); return true; }
       // overlay screens unwind to whatever opened them, not straight to Home
       if (tab === 'add') { setTab(addFrom); return true; }
@@ -156,7 +163,7 @@ function Root() {
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, riskPosSheet.open, riskAccSheet.open, riskPick, vehSheet.open, incomeOpen, tab, assetsFrom, txnsFrom, addFrom, riskFrom, petrolFrom]);
+  }, [welcome, whatsNew, txnId, goalSheet.open, recSheet.open, catSheet.open, assetAccSheet.open, assetCatSheet.open, riskPosSheet.open, riskAccSheet.open, riskPick, vehSheet.open, vehPick, incomeOpen, tab, assetsFrom, txnsFrom, addFrom, riskFrom, petrolFrom]);
 
   // Auto-post recurring bills due this month (idempotent — guarded by lastPostedMonth).
   useEffect(() => {
@@ -335,7 +342,7 @@ function Root() {
             <InsightsScreen month={month} setMonth={setMonth} openTransactions={() => openTransactions('insights')} openPetrol={() => openPetrol('insights')} />
           </View>
           <View key="profile" style={styles.flex}>
-            <ProfileScreen openIncome={openIncome} go={setTab} openAssets={() => openAssets('profile')} openRisk={() => openRisk('profile')} openVehicle={openVehicle} openPetrol={() => openPetrol('profile')} />
+            <ProfileScreen openIncome={openIncome} go={setTab} openAssets={() => openAssets('profile')} openRisk={() => openRisk('profile')} openVehicle={openVehicleList} openPetrol={() => openPetrol('profile')} />
           </View>
         </PagerView>
         {/* Backing out returns you where you came from; saving always lands on Home,
@@ -408,6 +415,15 @@ function Root() {
         onSaved={(id) => { if (!riskAccSheet.editId) enterRisk(id); }}
       />
       <RiskPositionSheet sheet={riskPosSheet} onClose={() => setRiskPosSheet({ open: false })} />
+      {/* The picker closes before the form opens rather than stacking on top of
+          it — two sheets deep, the drag-to-dismiss handle belongs to whichever
+          one you can't see. */}
+      <VehiclePickSheet
+        visible={vehPick}
+        onClose={() => setVehPick(false)}
+        onPick={(id) => { setVehPick(false); openVehicle(id); }}
+        onNew={() => { setVehPick(false); openVehicle(); }}
+      />
       <VehicleSheet sheet={vehSheet} onClose={() => setVehSheet({ open: false })} />
       <WhatsNewSheet visible={whatsNew} onClose={closeWhatsNew} />
       <WelcomeSheet visible={welcome} onClose={finishWelcome} onSetup={() => { finishWelcome(); openIncome(); }} />
