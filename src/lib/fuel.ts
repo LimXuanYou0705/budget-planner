@@ -23,7 +23,7 @@ export const fmtLitres = (n: number) => String(Number(n.toFixed(2)));
 // Grouped by hand, the way theme.ts's money() does it. toLocaleString relies on
 // Intl, which Hermes does not reliably carry — the odometer would silently come
 // out ungrouped on device while looking right in a browser.
-export const fmtKm = (n: number) => String(Math.round(n)).replace(/B(?=(d{3})+(?!d))/g, ',');
+export const fmtKm = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 
 // ---- the auto-compute ----
 //
