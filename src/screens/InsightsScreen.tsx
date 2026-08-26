@@ -5,7 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey, monthStartTs, monthEndTs, SHORT, tick } from '../lib/format';
-import { useStore, savingsForMonth, goalsTotal } from '../../store';
+import { useStore, savingsForMonth, manualSavingsForMonth, goalsTotal } from '../../store';
 import type { Txn } from '../../store';
 import { keptSeries, keptTotalBefore, keptBefore } from '../lib/kept';
 import { SavingsDetailSheet } from '../sheets/SavingsDetailSheet';
@@ -28,6 +28,25 @@ function useTotalSaved() {
     const kept = keptTotalBefore(keptSeries(state, cur - 1), cur);
     return { inGoals, kept, total: inGoals + kept };
   }, [state.goals, state.categories, state.transactions, state.incomeHistory]);
+}
+
+// Savings counterpart of the "Spent this month" banner: what you saved in the
+// selected month (your contributions + month-end sweep), over the total.
+function SavingsBanner({ month }: { month: number }) {
+  const { state } = useStore();
+  const { total } = useTotalSaved();
+  const thisMonth = savingsForMonth(state, month);
+  const own = manualSavingsForMonth(state, month);
+  const swept = thisMonth - own;
+  return (
+    <LinearGradient colors={G.positive} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.stat, shadow.md]}>
+      <Text style={styles.statLabel}>Saved this month</Text>
+      <Text style={styles.statBig}>RM {money(thisMonth)}</Text>
+      <Text style={styles.statSub}>
+        {swept > 0 ? `RM${money(own)} added by you · RM${money(swept)} at month-end · ` : ''}RM{money(total)} saved in total
+      </Text>
+    </LinearGradient>
+  );
 }
 
 // One-line split under a savings total, with a link to the full breakdown sheet.
@@ -91,7 +110,7 @@ type InsightsView = 'spending' | 'savings';
 
 // The Spending / Savings toggle lives here but switches the whole page: the
 // parent hides its spending-only cards while Savings is selected.
-function TrendsCard({ month, setMonth, view, setView }: { month: number; setMonth: (m: number) => void; view: InsightsView; setView: (v: InsightsView) => void }) {
+function TrendsCard({ month, setMonth, view, setView, children }: { month: number; setMonth: (m: number) => void; view: InsightsView; setView: (v: InsightsView) => void; children?: React.ReactNode }) {
   const { state } = useStore();
   const cur = monthKey(Date.now());
 
@@ -160,6 +179,8 @@ function TrendsCard({ month, setMonth, view, setView }: { month: number; setMont
           <SavingsDetailSheet visible={detailsOpen} month={month} onClose={() => setDetailsOpen(false)} />
         </View>
       )}
+      {/* the parent's spending donut, so trend and breakdown read as one card like Savings */}
+      {children}
     </Card>
   );
 }
@@ -220,6 +241,7 @@ function InsightsScreen({ month, setMonth }: any) {
       <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={styles.pageTitle}>Insights</Text>
         <MonthBar month={month} setMonth={setMonth} />
+        {!isSpending ? <SavingsBanner month={month} /> : null}
         <TrendsCard month={month} setMonth={setMonth} view={view} setView={setView} />
         {isSpending ? (
           <Card style={{ paddingVertical: 8, marginTop: 16 }}>
@@ -270,12 +292,13 @@ function InsightsScreen({ month, setMonth }: any) {
           <Text style={styles.statBig}>RM {money(spent)}</Text>
           <Text style={styles.statSub}>across {mTxns.length} transaction{mTxns.length === 1 ? '' : 's'}</Text>
         </LinearGradient>
-      ) : null}
+      ) : (
+        <SavingsBanner month={month} />
+      )}
 
-      <TrendsCard month={month} setMonth={setMonth} view={view} setView={setView} />
-
+      <TrendsCard month={month} setMonth={setMonth} view={view} setView={setView}>
       {isSpending && byCat.length ? (
-        <Card style={{ marginTop: 16 }}>
+        <View style={{ marginTop: 16 }}>
           <Text style={styles.cardTitle}>Where your money went</Text>
           <View style={{ marginTop: 8 }}>
             <DonutChart
@@ -302,8 +325,9 @@ function InsightsScreen({ month, setMonth }: any) {
               })}
             </View>
           </View>
-        </Card>
+        </View>
       ) : null}
+      </TrendsCard>
 
       {isSpending ? (
       <Card style={{ marginTop: 16 }}>
