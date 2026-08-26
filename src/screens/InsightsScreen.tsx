@@ -87,40 +87,12 @@ function SavingsDonut() {
   );
 }
 
-function SavingsInsights({ month, setMonth }: any) {
-  const { state } = useStore();
-  const { inGoals, kept, total } = useTotalSaved();
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const trend = useMemo(() => {
-    const cur = monthKey(Date.now());
-    const arr: { key: number; label: string; total: number }[] = [];
-    for (let i = 5; i >= 0; i--) { const k = cur - i; arr.push({ key: k, label: SHORT[k % 12], total: savingsForMonth(state, k) }); }
-    return arr;
-  }, [state.savings]);
-  if (state.savings.length === 0 && total === 0) return null;
-  const thisMonth = savingsForMonth(state, month);
-  return (
-    <Card style={{ marginTop: 16 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={styles.cardTitle}>Savings</Text>
-        <Text style={{ fontSize: 13, fontWeight: '800', color: C.positive }}>+RM{money(thisMonth)} this month</Text>
-      </View>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: C.ink, marginTop: 4, letterSpacing: -0.5 }}>
-        RM{money(total)} <Text style={{ fontSize: 13, fontWeight: '700', color: C.muted }}>saved in total</Text>
-      </Text>
-      <SavingsSplit inGoals={inGoals} kept={kept} onDetails={() => setDetailsOpen(true)} />
-      <View style={{ marginTop: 8 }}>
-        <TrendsChart data={trend} selected={month} onSelect={setMonth} />
-      </View>
-      <SavingsDonut />
-      <SavingsDetailSheet visible={detailsOpen} month={month} onClose={() => setDetailsOpen(false)} />
-    </Card>
-  );
-}
+type InsightsView = 'spending' | 'savings';
 
-function TrendsCard({ month, setMonth }: any) {
+// The Spending / Savings toggle lives here but switches the whole page: the
+// parent hides its spending-only cards while Savings is selected.
+function TrendsCard({ month, setMonth, view, setView }: { month: number; setMonth: (m: number) => void; view: InsightsView; setView: (v: InsightsView) => void }) {
   const { state } = useStore();
-  const [view, setView] = useState<'spending' | 'savings'>('spending');
   const cur = monthKey(Date.now());
 
   const spendTrend = useMemo(() => {
@@ -203,6 +175,9 @@ function InsightsScreen({ month, setMonth }: any) {
   // the same `catFilter`. Both filters reset when you move to another month.
   const [catFilter, setCatFilter] = useState<CategoryFilter>(null);
   const [range, setRange] = useState<DateRange>({ from: null, to: null });
+  // Spending shows the month's spend, donut and transactions; Savings shows only savings.
+  const [view, setView] = useState<InsightsView>('spending');
+  const isSpending = view === 'spending';
   const [catSheet, setCatSheet] = useState(false);
   const [dateSheet, setDateSheet] = useState(false);
   useEffect(() => { setCatFilter(null); setRange({ from: null, to: null }); }, [ym]);
@@ -245,10 +220,12 @@ function InsightsScreen({ month, setMonth }: any) {
       <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <Text style={styles.pageTitle}>Insights</Text>
         <MonthBar month={month} setMonth={setMonth} />
-        <SavingsInsights month={month} setMonth={setMonth} />
-        <Card style={{ paddingVertical: 8, marginTop: 6 }}>
-          <EmptyState icon="bar-chart-outline" title="Nothing to show yet" sub="Log a few transactions and your spending breakdown will appear here." />
-        </Card>
+        <TrendsCard month={month} setMonth={setMonth} view={view} setView={setView} />
+        {isSpending ? (
+          <Card style={{ paddingVertical: 8, marginTop: 16 }}>
+            <EmptyState icon="bar-chart-outline" title="Nothing to show yet" sub="Log a few transactions and your spending breakdown will appear here." />
+          </Card>
+        ) : null}
       </ScrollView>
     );
   }
@@ -287,15 +264,17 @@ function InsightsScreen({ month, setMonth }: any) {
       <Text style={styles.pageTitle}>Insights</Text>
       <MonthBar month={month} setMonth={setMonth} />
 
-      <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.stat, shadow.md]}>
-        <Text style={styles.statLabel}>Spent this month</Text>
-        <Text style={styles.statBig}>RM {money(spent)}</Text>
-        <Text style={styles.statSub}>across {mTxns.length} transaction{mTxns.length === 1 ? '' : 's'}</Text>
-      </LinearGradient>
+      {isSpending ? (
+        <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.stat, shadow.md]}>
+          <Text style={styles.statLabel}>Spent this month</Text>
+          <Text style={styles.statBig}>RM {money(spent)}</Text>
+          <Text style={styles.statSub}>across {mTxns.length} transaction{mTxns.length === 1 ? '' : 's'}</Text>
+        </LinearGradient>
+      ) : null}
 
-      <TrendsCard month={month} setMonth={setMonth} />
+      <TrendsCard month={month} setMonth={setMonth} view={view} setView={setView} />
 
-      {byCat.length ? (
+      {isSpending && byCat.length ? (
         <Card style={{ marginTop: 16 }}>
           <Text style={styles.cardTitle}>Where your money went</Text>
           <View style={{ marginTop: 8 }}>
@@ -326,6 +305,7 @@ function InsightsScreen({ month, setMonth }: any) {
         </Card>
       ) : null}
 
+      {isSpending ? (
       <Card style={{ marginTop: 16 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Transactions</Text>
@@ -369,6 +349,7 @@ function InsightsScreen({ month, setMonth }: any) {
           );
         })}
       </Card>
+      ) : null}
     </ScrollView>
   );
 }
