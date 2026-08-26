@@ -8,7 +8,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { colors as C, money, tint } from '../../theme';
 import { styles, ThemeCtx } from '../theme/styles';
-import { useStore } from '../../store';
+import { useStore, KEPT_VERSION } from '../../store';
 import { useDialog } from '../components/Dialog';
 import { PressableScale, Card, Text } from '../components/primitives';
 import { IncomeHistorySheet } from '../sheets/IncomeHistorySheet';
@@ -66,7 +66,7 @@ function ProfileScreen({ openIncome }: any) {
   // offered too, for durable storage.
   const exportData = async () => {
     try {
-      const json = JSON.stringify({ ...state, version: 2 }, null, 2);
+      const json = JSON.stringify({ ...state, version: 2, keptVersion: KEPT_VERSION }, null, 2);
       await Clipboard.setStringAsync(json);
       dialog(
         'Backup copied',

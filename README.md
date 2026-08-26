@@ -16,7 +16,7 @@ A private, offline-first personal budgeting app for tracking income, expenses, a
 
 - 📊 **Zero-based budgeting** — categories with spending limits, every ringgit assigned
 - 🕰️ **Budget history** — change a budget from any month; earlier months keep what they had
-- 🏦 **Saved from budgets** — see how much each category's unspent budget has added up to
+- 🏦 **Categories keep what they don't spend** — unspent budget stays with its category month after month, ready for a bigger buy; it counts toward Total saved
 - 🎯 **Savings goals** — emergency fund, investments, and sinking funds (with monthly targets)
 - ✨ **Auto-save leftover** — sweeps each finished month's leftover into savings automatically
 - 🔁 **Recurring bills** — auto-posted each month on their due day

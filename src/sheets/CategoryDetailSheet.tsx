@@ -5,8 +5,8 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey, monthLabel, tick } from '../lib/format';
-import { budgetSavingsThrough } from '../lib/budgetSavings';
-import { useStore, budgetAt } from '../../store';
+import { keptSeries, availableIn } from '../lib/kept';
+import { useStore } from '../../store';
 import { Text, Bar, TxnRow, PressableScale } from '../components/primitives';
 import { SheetShell } from '../components/inputs';
 
@@ -29,16 +29,16 @@ function CategoryDetailSheet({ categoryId, month, onClose, onEdit, onOpenTxn }: 
     () => (cat ? state.transactions.filter((t) => t.categoryId === cat.id && t.type === 'expense' && monthKey(t.date) === month).sort((a, b) => b.date - a.date) : []),
     [state.transactions, cat?.id, month],
   );
-  const saving = useMemo(
-    () => (cat ? budgetSavingsThrough(state, month - 1).rows.find((r) => r.category.id === cat.id) ?? null : null),
-    [state.categories, state.transactions, state.incomeHistory, cat?.id, month],
-  );
-  if (!cat) return <SheetShell visible={false} onClose={onClose} />;
-
-  const budget = budgetAt(cat, month);
   const spent = txns.reduce((a, t) => a + t.amount, 0);
-  const over = budget > 0 && spent > budget;
-  const pct = budget > 0 ? (spent / budget) * 100 : spent > 0 ? 100 : 0;
+  const a = useMemo(
+    () => (cat ? availableIn(state, keptSeries(state, month - 1), cat, month, spent) : null),
+    [state.categories, state.transactions, state.incomeHistory, cat?.id, month, spent],
+  );
+  if (!cat || !a) return <SheetShell visible={false} onClose={onClose} />;
+
+  const pool = a.kept + a.budget;
+  const over = pool > 0 && spent > pool;
+  const pct = pool > 0 ? (spent / pool) * 100 : spent > 0 ? 100 : 0;
   const history = [...cat.budgetHistory].reverse(); // newest first
 
   return (
@@ -59,34 +59,36 @@ function CategoryDetailSheet({ categoryId, month, onClose, onEdit, onOpenTxn }: 
         </PressableScale>
       </View>
 
-      {/* this month */}
+      {/* this month: budget + kept vs spent */}
       <View style={styles.detailBlock}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
           <Text style={styles.detailLabel}>Spent this month</Text>
           <Text style={styles.detailAmt}>
-            RM{money(spent)}{budget > 0 ? <Text style={styles.catAmtSub}> / {money(budget)}</Text> : null}
+            RM{money(spent)}{pool > 0 ? <Text style={styles.catAmtSub}> / {money(pool)}</Text> : null}
           </Text>
         </View>
         <View style={{ marginTop: 10 }}>
-          <Bar pct={pct} color={over ? C.danger : budget === 0 && spent > 0 ? C.warn : cat.color} />
+          <Bar pct={pct} color={over ? C.danger : pool === 0 && spent > 0 ? C.warn : cat.color} />
         </View>
         <Text style={[styles.catFoot, over && { color: C.danger }]}>
-          {budget === 0 ? 'No budget set for this month' : over ? `Over by RM${money(spent - budget)}` : `RM${money(budget - spent)} left`}
+          {pool === 0 ? 'No budget for this month' : over ? `Over by RM${money(spent - pool)}` : `RM${money(a.available)} available`}
         </Text>
-      </View>
-
-      {/* saved from budget, up to last month */}
-      {saving ? (
-        <View style={styles.detailBlock}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-            <Text style={styles.detailLabel}>Saved from this budget</Text>
-            <Text style={[styles.detailAmt, { color: saving.saved < 0 ? C.danger : saving.saved > 0 ? C.positive : C.muted }]}>
-              {saving.saved < 0 ? '−' : saving.saved > 0 ? '+' : ''}RM{money(Math.abs(saving.saved))}
-            </Text>
+        {pool > 0 ? (
+          <View style={styles.detailSplit}>
+            <View style={styles.flex}>
+              <Text style={styles.detailSplitL}>This month's budget</Text>
+              <Text style={styles.detailSplitV}>RM{money(a.budget)}</Text>
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.detailSplitL}>Kept from earlier</Text>
+              <Text style={[styles.detailSplitV, a.kept > 0 && { color: C.positive }]}>RM{money(a.kept)}</Text>
+            </View>
           </View>
-          <Text style={styles.catFoot}>Unspent budget over {saving.months} finished month{saving.months === 1 ? '' : 's'}</Text>
-        </View>
-      ) : null}
+        ) : null}
+        {a.kept > 0 && spent > a.budget && !over ? (
+          <Text style={styles.fieldHint}>You've used all of this month's budget and RM{money(spent - a.budget)} of what was kept.</Text>
+        ) : null}
+      </View>
 
       {/* budget history */}
       <Text style={styles.fieldLabel}>Budget history</Text>

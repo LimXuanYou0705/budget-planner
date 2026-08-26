@@ -7,7 +7,8 @@ import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey, tick } from '../lib/format';
 import { usePersistedState } from '../lib/usePersistedState';
-import { useStore, totalBudgeted, savingsForMonth, savedInMonth, budgetAt } from '../../store';
+import { keptSeries, availableIn, keptTotalBefore } from '../lib/kept';
+import { useStore, totalBudgeted, savingsForMonth, savedInMonth, goalsTotal } from '../../store';
 import { PressableScale, Card, GButton, EmptyState, Bar, Text } from '../components/primitives';
 import { SavingsTotalCard } from '../components/charts';
 import { CategorySavingsCard } from '../components/CategorySavingsCard';
@@ -24,8 +25,10 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
   const toAssign = state.income - budgeted;
   const hasCats = state.categories.length > 0;
   const hasGoals = state.goals.length > 0;
-  const totalSaved = state.goals.reduce((a: number, g: any) => a + g.saved, 0);
+  const inGoals = goalsTotal(state);
   const saved = savingsForMonth(state, ym);
+  // kept-in-categories total as of this month, for the Total saved card
+  const keptTotal = useMemo(() => keptTotalBefore(keptSeries(state, ym - 1), ym), [state.categories, state.transactions, state.incomeHistory, ym]);
   const [contribId, setContribId] = useState<string | null>(null);
   const { spentByCat, uncatSpent } = useMemo(() => {
     const map = new Map<string, number>();
@@ -37,18 +40,21 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
     }
     return { spentByCat: map, uncatSpent: uncat };
   }, [state.transactions, ym]);
-  // Categories that need attention first: over budget, then closest to the
-  // limit, then by name. Only the top few show until you ask for all — the
-  // page shouldn't grow a screen taller every time you add a category.
+  // What each category has this month: its budget plus whatever it kept from
+  // earlier months. Sorted by attention — past what it has, then closest to
+  // it, then by name. Only the top few show until you ask for all, so the page
+  // doesn't grow a screen taller every time you add a category.
   const sortedCats = useMemo(() => {
+    const series = keptSeries(state, ym - 1);
     const rows = state.categories.map((c) => {
       const sp = spentByCat.get(c.id) ?? 0;
-      const budget = budgetAt(c, ym);
-      const ratio = budget > 0 ? sp / budget : sp > 0 ? 2 : -1; // unbudgeted spend sorts high, idle no-budget last
-      return { c, sp, budget, ratio };
+      const a = availableIn(state, series, c, ym, sp);
+      const pool = a.kept + a.budget;
+      const ratio = pool > 0 ? sp / pool : sp > 0 ? 2 : -1; // unbudgeted spend sorts high, idle no-budget last
+      return { c, sp, ...a, pool, ratio };
     });
     return rows.sort((a, b) => b.ratio - a.ratio || a.c.name.localeCompare(b.c.name));
-  }, [state.categories, spentByCat, ym]);
+  }, [state.categories, state.transactions, state.incomeHistory, spentByCat, ym]);
   const [showAllCats, setShowAllCats] = usePersistedState<boolean>('budget.showAllCategories', false);
   const visibleCats = showAllCats ? sortedCats : sortedCats.slice(0, CAT_PREVIEW);
   const hiddenCount = sortedCats.length - visibleCats.length;
@@ -97,7 +103,7 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
       </LinearGradient>
 
       <CollapsibleSection title="Savings & Goals" storageKey="goals" count={hasGoals ? state.goals.length : undefined} action={hasGoals ? '+ Add' : undefined} onAction={() => openGoal()} onLayout={(y) => { yRef.current.goals = y; }}>
-      {hasGoals ? <SavingsTotalCard goals={state.goals} total={totalSaved} thisMonth={saved} /> : null}
+      {hasGoals ? <SavingsTotalCard goals={state.goals} inGoals={inGoals} kept={keptTotal} thisMonth={saved} /> : null}
       {hasGoals ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 2, paddingHorizontal: 2 }}>
           {state.goals.map((g) => {
@@ -129,12 +135,19 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
 
       <CollapsibleSection title="Categories" storageKey="categories" count={hasCats ? state.categories.length : undefined} action={hasCats ? '+ Add' : undefined} onAction={() => openCategory()}>
       {hasCats ? (
-        visibleCats.map(({ c, sp, budget }) => {
-          const noBudget = budget === 0;
-          const over = sp > budget && budget > 0;
+        visibleCats.map(({ c, sp, budget, kept, pool, available }) => {
+          const noBudget = pool === 0;
+          const over = pool > 0 && sp > pool;
           const unbudgeted = noBudget && sp > 0;
-          const cp = noBudget ? (sp > 0 ? 100 : 0) : (sp / budget) * 100;
+          const cp = noBudget ? (sp > 0 ? 100 : 0) : (sp / pool) * 100;
           const barColor = over ? C.danger : unbudgeted ? C.warn : c.color;
+          const foot = noBudget
+            ? (sp > 0 ? `RM${money(sp)} spent · no budget` : 'No budget set')
+            : over
+              ? `Over by RM${money(sp - pool)}`
+              : kept > 0
+                ? `RM${money(available)} available · RM${money(budget)} this month + RM${money(kept)} kept`
+                : `RM${money(available)} left`;
           return (
             <PressableScale key={c.id} onPress={() => openCategoryDetail(c.id)} style={[styles.catCard, shadow.sm]}>
               <View style={[styles.catIc, { backgroundColor: tint(c.color, '22') }]}>
@@ -144,13 +157,11 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
                 <View style={styles.catTop}>
                   <Text style={styles.catName} numberOfLines={1}>{c.name}</Text>
                   <Text style={styles.catAmt}>
-                    RM{money(sp)}{!noBudget ? <Text style={styles.catAmtSub}> / {money(budget)}</Text> : null}
+                    RM{money(sp)}{!noBudget ? <Text style={styles.catAmtSub}> / {money(pool)}</Text> : null}
                   </Text>
                 </View>
                 <Bar pct={cp} color={barColor} />
-                <Text style={[styles.catFoot, over && { color: C.danger }, unbudgeted && { color: C.warn }]}>
-                  {noBudget ? (sp > 0 ? `RM${money(sp)} spent · no budget` : 'No budget set') : over ? `Over by RM${money(sp - budget)}` : `RM${money(budget - sp)} left`}
-                </Text>
+                <Text style={[styles.catFoot, over && { color: C.danger }, unbudgeted && { color: C.warn }]} numberOfLines={1}>{foot}</Text>
               </View>
             </PressableScale>
           );

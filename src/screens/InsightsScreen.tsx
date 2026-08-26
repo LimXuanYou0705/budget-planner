@@ -5,8 +5,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey, monthStartTs, monthEndTs, MONTHS, SHORT, tick } from '../lib/format';
-import { useStore, savingsForMonth } from '../../store';
+import { useStore, savingsForMonth, goalsTotal } from '../../store';
 import type { Txn } from '../../store';
+import { keptSeries, keptTotalBefore } from '../lib/kept';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
 import { TrendsChart } from '../components/charts';
 import { MonthBar } from '../components/inputs';
@@ -16,6 +17,15 @@ import type { CategoryFilter } from '../components/CategoryFilterSheet';
 import { DateRangeSheet, dateRangeLabel, inDateRange } from '../components/DateRangeSheet';
 import type { DateRange } from '../components/DateRangeSheet';
 import DonutChart from '../../DonutChart';
+
+// Total saved = goals + what categories kept, same figure as Home and Budget.
+function useTotalSaved() {
+  const { state } = useStore();
+  return useMemo(() => {
+    const cur = monthKey(Date.now());
+    return goalsTotal(state) + keptTotalBefore(keptSeries(state, cur - 1), cur);
+  }, [state.goals, state.categories, state.transactions, state.incomeHistory]);
+}
 
 // Per-month savings breakdown — how much you set aside each of the last 6 months
 // (only months with any savings), newest first. Answers "how much did I save last month?".
@@ -43,7 +53,7 @@ function SavingsBreakdown() {
 
 function SavingsInsights({ month, setMonth }: any) {
   const { state } = useStore();
-  const total = state.goals.reduce((a, g) => a + g.saved, 0);
+  const total = useTotalSaved();
   const trend = useMemo(() => {
     const cur = monthKey(Date.now());
     const arr: { key: number; label: string; total: number }[] = [];
@@ -94,7 +104,7 @@ function TrendsCard({ month, setMonth }: any) {
     return arr;
   }, [state.savings]);
 
-  const savedTotal = state.goals.reduce((a: number, g: any) => a + g.saved, 0);
+  const savedTotal = useTotalSaved();
   const saveThisMonth = savingsForMonth(state, month);
   const isSpend = view === 'spending';
 

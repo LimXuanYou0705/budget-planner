@@ -182,6 +182,9 @@ const makeStyles = () => StyleSheet.create({
   detailBlock: { backgroundColor: C.bg, borderRadius: 16, padding: 14, marginTop: 14 },
   detailLabel: { fontSize: 12.5, fontWeight: '700', color: C.muted },
   detailAmt: { fontSize: 15, fontWeight: '800', color: C.ink, fontVariant: ['tabular-nums'] },
+  detailSplit: { flexDirection: 'row', gap: 12, marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line },
+  detailSplitL: { fontSize: 11.5, fontWeight: '600', color: C.muted },
+  detailSplitV: { fontSize: 13.5, fontWeight: '800', color: C.ink, marginTop: 2, fontVariant: ['tabular-nums'] },
   catSaveAmt: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'], flexShrink: 0, marginLeft: 10 },
   footNote: { textAlign: 'center', color: C.faint, fontSize: 12, fontWeight: '600', marginTop: 22 },
 

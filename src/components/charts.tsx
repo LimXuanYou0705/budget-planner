@@ -60,8 +60,11 @@ function TrendsChart({ data, selected, onSelect }: { data: { key: number; label:
   );
 }
 
-function SavingsTotalCard({ goals, total, thisMonth }: { goals: Goal[]; total: number; thisMonth: number }) {
+// Total saved = money in goals + budget the categories kept. The bar shows the
+// split; kept money is the grey segment at the end.
+function SavingsTotalCard({ goals, inGoals, kept, thisMonth }: { goals: Goal[]; inGoals: number; kept: number; thisMonth: number }) {
   const funded = goals.filter((g) => g.saved > 0);
+  const total = inGoals + kept;
   return (
     <Card style={{ marginBottom: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -69,10 +72,14 @@ function SavingsTotalCard({ goals, total, thisMonth }: { goals: Goal[]; total: n
         {thisMonth > 0 ? <Text style={styles.savTotDelta}>+RM{money(thisMonth)} this month</Text> : null}
       </View>
       <Text style={styles.savTotBig}>RM{money(total)}</Text>
+      {kept > 0 ? (
+        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12, marginTop: 2 }}>RM{money(inGoals)} in goals · RM{money(kept)} kept in categories</Text>
+      ) : null}
       {total > 0 ? (
         <>
           <View style={styles.savBar}>
             {funded.map((g) => (<View key={g.id} style={{ flex: g.saved, backgroundColor: g.color }} />))}
+            {kept > 0 ? <View style={{ flex: kept, backgroundColor: C.faint }} /> : null}
           </View>
           <View style={styles.savLegend}>
             {funded.map((g) => (
@@ -81,6 +88,12 @@ function SavingsTotalCard({ goals, total, thisMonth }: { goals: Goal[]; total: n
                 <Text style={styles.savLegendT} numberOfLines={1}>{g.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{money(g.saved)}</Text></Text>
               </View>
             ))}
+            {kept > 0 ? (
+              <View style={styles.savLegendItem}>
+                <View style={[styles.legendDot, { backgroundColor: C.faint }]} />
+                <Text style={styles.savLegendT} numberOfLines={1}>Kept in categories <Text style={{ color: C.muted, fontWeight: '600' }}>RM{money(kept)}</Text></Text>
+              </View>
+            ) : null}
           </View>
         </>
       ) : (

@@ -126,8 +126,10 @@ function buildSampleState(now = Date.now()) {
     ],
     sweepEnabled: true,
     sweepGoalId: 'g-emerg',
-    // leftovers already "swept" so loading the sample doesn't trigger a surprise sweep
-    sweptThrough: cur - 1,
+    // nothing swept yet: on load the app runs month-end for every finished month
+    // under the current rule, so the sample shows kept balances AND sweeps
+    sweptThrough: first - 1,
+    keptVersion: 1,
   };
 }
 
