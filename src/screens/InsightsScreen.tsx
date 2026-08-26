@@ -64,20 +64,24 @@ function SavingsDonut() {
   }, [state.goals, state.categories, state.transactions, state.incomeHistory]);
   if (slices.length === 0) return null;
   return (
-    <View style={{ marginTop: 14 }}>
-      <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 6 }}>Where it sits</Text>
-      <DonutChart data={slices} size={190} format={(n) => `RM${money(n)}`} centerLabel="Saved" inkColor={C.ink} mutedColor={C.muted} />
-      <View style={{ marginTop: 10 }}>
-        {slices.slice(0, DONUT_LEGEND_MAX).map((s) => (
-          <View key={s.key} style={styles.legendRow}>
-            <View style={[styles.legendDot, { backgroundColor: s.color }]} />
-            <Text style={styles.legendName} numberOfLines={1}>{s.label} <Text style={{ color: C.muted, fontWeight: '600' }}>· {s.sub}</Text></Text>
-            <Text style={styles.legendAmt}>RM{money(s.amount)}</Text>
-          </View>
-        ))}
-        {slices.length > DONUT_LEGEND_MAX ? (
-          <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600' }}>+{slices.length - DONUT_LEGEND_MAX} more in Details</Text>
-        ) : null}
+    // same size, spacing and legend as the spending donut ("Where your money went")
+    <View style={{ marginTop: 16 }}>
+      <Text style={styles.cardTitle}>Where your savings sit</Text>
+      <View style={{ marginTop: 8 }}>
+        <DonutChart data={slices} size={210} format={(n) => `RM${money(n)}`} centerLabel="Saved" inkColor={C.ink} mutedColor={C.muted} />
+        <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600', textAlign: 'center', marginTop: 2 }}>Tap a slice to see its share</Text>
+        <View style={{ marginTop: 14 }}>
+          {slices.slice(0, DONUT_LEGEND_MAX).map((s) => (
+            <View key={s.key} style={styles.legendRow}>
+              <View style={[styles.legendDot, { backgroundColor: s.color }]} />
+              <Text style={styles.legendName} numberOfLines={1}>{s.label} <Text style={{ color: C.muted, fontWeight: '600' }}>· {s.sub}</Text></Text>
+              <Text style={styles.legendAmt}>RM{money(s.amount)}</Text>
+            </View>
+          ))}
+          {slices.length > DONUT_LEGEND_MAX ? (
+            <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600' }}>+{slices.length - DONUT_LEGEND_MAX} more in Details</Text>
+          ) : null}
+        </View>
       </View>
     </View>
   );
