@@ -9,21 +9,29 @@ import { useStore } from '../../store';
 import type { Txn } from '../../store';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
 import { useDialog } from '../components/Dialog';
+import { FilterBar, FilterButton } from '../components/FilterBar';
+import { CategoryFilterSheet, categoryFilterLabel } from '../components/CategoryFilterSheet';
+import type { CategoryFilter } from '../components/CategoryFilterSheet';
 
 function TransactionsScreen({ go, openTxn }: any) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'expense' | 'income'>('all');
+  const [catFilter, setCatFilter] = useState<CategoryFilter>(null);
+  const [catSheet, setCatSheet] = useState(false);
+  const hasUncat = useMemo(() => state.transactions.some((t) => t.type === 'expense' && !t.categoryId), [state.transactions]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const nameOf = (id: string | null) => state.categories.find((c) => c.id === id)?.name ?? '';
     return state.transactions.filter((t) => {
       if (filter !== 'all' && t.type !== filter) return false;
+      if (catFilter === 'uncat' && (t.categoryId || t.type !== 'expense')) return false;
+      if (catFilter && catFilter !== 'uncat' && t.categoryId !== catFilter) return false;
       if (!q) return true;
       return (t.note + ' ' + nameOf(t.categoryId)).toLowerCase().includes(q);
     });
-  }, [state.transactions, state.categories, query, filter]);
+  }, [state.transactions, state.categories, query, filter, catFilter]);
   const del = (t: Txn) =>
     dialog(
       'Delete transaction?',
@@ -106,6 +114,12 @@ function TransactionsScreen({ go, openTxn }: any) {
               </Pressable>
             ))}
           </View>
+          {filter !== 'income' && state.categories.length > 0 ? (
+            <FilterBar style={{ paddingHorizontal: 18, marginBottom: 10 }} onClear={catFilter !== null ? () => setCatFilter(null) : null}>
+              <FilterButton icon="pricetag-outline" label="Category" value={categoryFilterLabel(catFilter, state.categories)} onPress={() => setCatSheet(true)} />
+            </FilterBar>
+          ) : null}
+          <CategoryFilterSheet visible={catSheet} value={catFilter} onChange={setCatFilter} onClose={() => setCatSheet(false)} showUncategorized={hasUncat} />
           {filtered.length === 0 ? (
             <Text style={styles.subHint}>No matching transactions.</Text>
           ) : (

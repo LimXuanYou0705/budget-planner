@@ -1,13 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { View, Pressable, TextInput, ScrollView } from 'react-native';
+import { View, Pressable, TextInput } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { colors as C, tint, PALETTE, ICONS } from '../../theme';
+import { colors as C } from '../../theme';
 import { styles } from '../theme/styles';
-import { parseNonNeg } from '../lib/format';
-import { useStore, newId } from '../../store';
+import { parseNonNeg, monthKey, monthLabel } from '../lib/format';
+import { DEFAULT_CATEGORY_ICON } from '../lib/icons';
+import { DEFAULT_CATEGORY_COLOR } from '../lib/colors';
+import { ColorField, ColorPickerSheet } from '../components/ColorPickerSheet';
+import { useStore, newId, newCategory } from '../../store';
 import { Text, GButton } from '../components/primitives';
-import { SheetShell, AmountField } from '../components/inputs';
+import { SheetShell, AmountField, MonthPickerSheet } from '../components/inputs';
+import { IconField, IconPickerSheet } from '../components/IconPickerSheet';
 import { useDialog } from '../components/Dialog';
 
 function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string }; onClose: () => void }) {
@@ -16,24 +19,32 @@ function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: st
   const editing = sheet.editId ? state.categories.find((c) => c.id === sheet.editId) : null;
   const [name, setName] = useState('');
   const [budget, setBudget] = useState('');
-  const [icon, setIcon] = useState(ICONS[0]);
-  const [color, setColor] = useState<string>(PALETTE[0]);
+  const [icon, setIcon] = useState<string>(DEFAULT_CATEGORY_ICON);
+  const [iconOpen, setIconOpen] = useState(false);
+  const [color, setColor] = useState<string>(DEFAULT_CATEGORY_COLOR);
+  const [colorOpen, setColorOpen] = useState(false);
+  // When an existing budget changes, which month the new figure starts from.
+  // Earlier months keep the old budget, so past "saved from budget" stays true.
+  const [budgetFrom, setBudgetFrom] = useState(monthKey(Date.now()));
+  const [fromOpen, setFromOpen] = useState(false);
 
   useEffect(() => {
     if (sheet.open) {
       setName(editing?.name ?? '');
       setBudget(editing ? String(editing.budget / 100) : '');
-      setIcon(editing?.icon ?? ICONS[0]);
-      setColor(editing?.color ?? PALETTE[0]);
+      setIcon(editing?.icon ?? DEFAULT_CATEGORY_ICON);
+      setColor(editing?.color ?? DEFAULT_CATEGORY_COLOR);
+      setBudgetFrom(monthKey(Date.now()));
     }
   }, [sheet.open]);
 
   const nameOk = name.trim().length > 0 && name.trim().length <= 40;
+  const budgetSen = parseNonNeg(budget);
+  const budgetChanged = !!editing && budgetSen !== editing.budget;
   const save = () => {
     if (!nameOk) return;
-    const b = parseNonNeg(budget);
-    if (editing) dispatch({ type: 'updateCategory', id: editing.id, patch: { name: name.trim(), budget: b, icon, color } });
-    else dispatch({ type: 'addCategory', category: { id: newId(), name: name.trim(), budget: b, icon, color } });
+    if (editing) dispatch({ type: 'updateCategory', id: editing.id, patch: { name: name.trim(), budget: budgetSen, icon, color }, budgetFrom });
+    else dispatch({ type: 'addCategory', category: newCategory({ id: newId(), name: name.trim(), budget: budgetSen, icon, color }) });
     onClose();
   };
   const remove = () => {
@@ -58,22 +69,27 @@ function CategorySheet({ sheet, onClose }: { sheet: { open: boolean; editId?: st
 
       <Text style={styles.fieldLabel}>Monthly budget</Text>
       <AmountField value={budget} onChangeText={setBudget} label="Monthly budget" />
+      {budgetChanged ? (
+        <>
+          <Pressable onPress={() => setFromOpen(true)} style={[styles.field, { justifyContent: 'space-between', marginTop: 8 }]}>
+            <Text style={{ color: C.muted, fontWeight: '700', fontSize: 13 }}>New budget applies from</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={{ color: C.ink, fontWeight: '800', fontSize: 13.5 }}>{monthLabel(budgetFrom)}</Text>
+              <Ionicons name="chevron-down" size={14} color={C.faint} />
+            </View>
+          </Pressable>
+          <Text style={styles.fieldHint}>Months before this keep the old budget of RM{(editing!.budget / 100).toFixed(2)}.</Text>
+          <MonthPickerSheet visible={fromOpen} month={budgetFrom} onClose={() => setFromOpen(false)} onPick={(m) => { setFromOpen(false); setBudgetFrom(m); }} />
+        </>
+      ) : null}
 
       <Text style={styles.fieldLabel}>Icon</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }} keyboardShouldPersistTaps="handled">
-        {ICONS.map((ic) => (
-          <Pressable key={ic} onPress={() => setIcon(ic)} style={[styles.iconPick, icon === ic && { borderColor: color, backgroundColor: tint(color, '1A') }]}>
-            <MaterialCommunityIcons name={ic as any} size={24} color={icon === ic ? color : C.inkSoft} />
-          </Pressable>
-        ))}
-      </ScrollView>
+      <IconField value={icon} color={color} onPress={() => setIconOpen(true)} />
+      <IconPickerSheet visible={iconOpen} value={icon} color={color} onPick={setIcon} onClose={() => setIconOpen(false)} />
 
-      <Text style={styles.fieldLabel}>Color</Text>
-      <View style={styles.swatchRow}>
-        {PALETTE.map((p) => (
-          <Pressable key={p} onPress={() => setColor(p)} style={[styles.swatch, { backgroundColor: p }, color === p && styles.swatchOn]} />
-        ))}
-      </View>
+      <Text style={styles.fieldLabel}>Colour</Text>
+      <ColorField value={color} onPress={() => setColorOpen(true)} />
+      <ColorPickerSheet visible={colorOpen} value={color} icon={icon} name={name} onPick={setColor} onClose={() => setColorOpen(false)} />
 
       <View style={{ marginTop: 22 }}>
         <GButton label={editing ? 'Save changes' : 'Create category'} icon="checkmark" onPress={save} disabled={!nameOk} />

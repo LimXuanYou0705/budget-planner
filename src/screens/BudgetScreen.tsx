@@ -6,12 +6,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey } from '../lib/format';
-import { useStore, totalBudgeted, savingsForMonth, savedInMonth } from '../../store';
+import { useStore, totalBudgeted, savingsForMonth, savedInMonth, budgetAt } from '../../store';
 import { PressableScale, Card, GButton, EmptyState, SectionHeader, Bar, Text } from '../components/primitives';
 import { SavingsTotalCard } from '../components/charts';
+import { CategorySavingsCard } from '../components/CategorySavingsCard';
 import { ContributeSheet } from '../sheets/ContributeSheet';
 
-function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month, jump, onJumped }: any) {
+function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurring, openGoal, month, jump, onJumped }: any) {
   const { state } = useStore();
   const ym = month;
   const budgeted = totalBudgeted(state);
@@ -111,26 +112,28 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
       {hasCats ? (
         state.categories.map((c) => {
           const sp = spentByCat.get(c.id) ?? 0;
-          const noBudget = c.budget === 0;
-          const over = sp > c.budget && c.budget > 0;
+          // the budget that applied in the month being viewed, not necessarily today's
+          const budget = budgetAt(c, ym);
+          const noBudget = budget === 0;
+          const over = sp > budget && budget > 0;
           const unbudgeted = noBudget && sp > 0;
-          const cp = noBudget ? (sp > 0 ? 100 : 0) : (sp / c.budget) * 100;
+          const cp = noBudget ? (sp > 0 ? 100 : 0) : (sp / budget) * 100;
           const barColor = over ? C.danger : unbudgeted ? C.warn : c.color;
           return (
-            <PressableScale key={c.id} onPress={() => openCategory(c.id)} style={[styles.catCard, shadow.sm]}>
+            <PressableScale key={c.id} onPress={() => openCategoryDetail(c.id)} style={[styles.catCard, shadow.sm]}>
               <View style={[styles.catIc, { backgroundColor: tint(c.color, '22') }]}>
                 <MaterialCommunityIcons name={c.icon as any} size={22} color={c.color} />
               </View>
               <View style={styles.flex}>
                 <View style={styles.catTop}>
-                  <Text style={styles.catName}>{c.name}</Text>
+                  <Text style={styles.catName} numberOfLines={1}>{c.name}</Text>
                   <Text style={styles.catAmt}>
-                    RM{money(sp)}{!noBudget ? <Text style={styles.catAmtSub}> / {money(c.budget)}</Text> : null}
+                    RM{money(sp)}{!noBudget ? <Text style={styles.catAmtSub}> / {money(budget)}</Text> : null}
                   </Text>
                 </View>
                 <Bar pct={cp} color={barColor} />
                 <Text style={[styles.catFoot, over && { color: C.danger }, unbudgeted && { color: C.warn }]}>
-                  {noBudget ? (sp > 0 ? `RM${money(sp)} spent · no budget` : 'No budget set') : over ? `Over by RM${money(sp - c.budget)}` : `RM${money(c.budget - sp)} left`}
+                  {noBudget ? (sp > 0 ? `RM${money(sp)} spent · no budget` : 'No budget set') : over ? `Over by RM${money(sp - budget)}` : `RM${money(budget - sp)} left`}
                 </Text>
               </View>
             </PressableScale>
@@ -163,6 +166,8 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
         </View>
       ) : null}
 
+      {hasCats ? <CategorySavingsCard month={ym} /> : null}
+
       <View style={{ marginTop: 18 }}>
         <GButton label="Add category" icon="add" onPress={() => openCategory()} />
       </View>
@@ -180,12 +185,12 @@ function BudgetScreen({ openIncome, openCategory, openRecurring, openGoal, month
                 <View style={[styles.rowIc, { backgroundColor: tint(color, '22') }]}>
                   <MaterialCommunityIcons name={(r.type === 'income' ? 'cash-plus' : cat?.icon ?? 'autorenew') as any} size={18} color={color} />
                 </View>
-                <View>
-                  <Text style={styles.rowName}>{r.name}</Text>
+                <View style={styles.rowBody}>
+                  <Text style={styles.rowName} numberOfLines={1}>{r.name}</Text>
                   <Text style={styles.recSub}>Day {r.dayOfMonth} · monthly</Text>
                 </View>
               </View>
-              <Text style={[styles.pillT, { color }]}>{r.type === 'income' ? '+' : '–'}RM{money(r.amount)}</Text>
+              <Text style={[styles.pillT, { color, flexShrink: 0 }]}>{r.type === 'income' ? '+' : '–'}RM{money(r.amount)}</Text>
             </PressableScale>
           );
         })

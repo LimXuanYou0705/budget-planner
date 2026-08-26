@@ -1,15 +1,20 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { View, ScrollView, Pressable, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money } from '../../theme';
 import { styles } from '../theme/styles';
-import { monthKey, MONTHS, SHORT, tick } from '../lib/format';
+import { monthKey, monthStartTs, monthEndTs, MONTHS, SHORT, tick } from '../lib/format';
 import { useStore, savingsForMonth } from '../../store';
 import type { Txn } from '../../store';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
 import { TrendsChart } from '../components/charts';
 import { MonthBar } from '../components/inputs';
+import { FilterBar, FilterButton } from '../components/FilterBar';
+import { CategoryFilterSheet, categoryFilterLabel } from '../components/CategoryFilterSheet';
+import type { CategoryFilter } from '../components/CategoryFilterSheet';
+import { DateRangeSheet, dateRangeLabel, inDateRange } from '../components/DateRangeSheet';
+import type { DateRange } from '../components/DateRangeSheet';
 import DonutChart from '../../DonutChart';
 
 // Per-month savings breakdown — how much you set aside each of the last 6 months
@@ -137,14 +142,25 @@ function TrendsCard({ month, setMonth }: any) {
 
 function InsightsScreen({ month, setMonth }: any) {
   const { state } = useStore();
-  const [donutSel, setDonutSel] = useState<number | null>(null);
   // collapsed day groups in the Transactions list (keyed by day)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const toggleDay = (key: string) => { tick(); setCollapsed((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; }); };
   const ym = month;
+  // Transactions-list filters: one category (or uncategorized) and a day range
+  // inside the month. The donut, its legend and the Category button all drive
+  // the same `catFilter`. Both filters reset when you move to another month.
+  const [catFilter, setCatFilter] = useState<CategoryFilter>(null);
+  const [range, setRange] = useState<DateRange>({ from: null, to: null });
+  const [catSheet, setCatSheet] = useState(false);
+  const [dateSheet, setDateSheet] = useState(false);
+  useEffect(() => { setCatFilter(null); setRange({ from: null, to: null }); }, [ym]);
+  const monthFrom = monthStartTs(ym);
+  const monthTo = Math.min(monthEndTs(ym), Date.now());
+  const filtersOn = catFilter !== null || range.from !== null || range.to !== null;
+  const clearFilters = () => { setCatFilter(null); setRange({ from: null, to: null }); };
   // Single pass: month total + per-category breakdown (sorted, incl. Uncategorized).
   // Hooks must run unconditionally, so this lives above the empty-state early return.
-  const { mTxns, spent, byCat } = useMemo(() => {
+  const { mTxns, spent, byCat, spentIds, hasUncat } = useMemo(() => {
     const mTxns = state.transactions.filter((t) => monthKey(t.date) === ym);
     let spent = 0;
     let uncat = 0;
@@ -156,24 +172,21 @@ function InsightsScreen({ month, setMonth }: any) {
       else uncat += t.amount;
     }
     const byCat = state.categories
-      .map((c) => ({ name: c.name, icon: c.icon, color: c.color, amt: byId.get(c.id) ?? 0 }))
+      .map((c) => ({ id: c.id as string | 'uncat', name: c.name, icon: c.icon, color: c.color, amt: byId.get(c.id) ?? 0 }))
       .filter((x) => x.amt > 0);
-    if (uncat > 0) byCat.push({ name: 'Uncategorized', icon: 'shape-outline', color: C.muted, amt: uncat });
+    if (uncat > 0) byCat.push({ id: 'uncat', name: 'Uncategorized', icon: 'shape-outline', color: C.muted, amt: uncat });
     byCat.sort((a, b) => b.amt - a.amt);
-    return { mTxns, spent, byCat };
+    return { mTxns, spent, byCat, spentIds: new Set(byId.keys()), hasUncat: uncat > 0 };
   }, [state.transactions, state.categories, ym]);
-
-  const trends = useMemo(() => {
-    const cur = monthKey(Date.now());
-    const arr: { key: number; label: string; total: number }[] = [];
-    for (let i = 5; i >= 0; i--) {
-      const k = cur - i;
-      let total = 0;
-      for (const t of state.transactions) if (t.type === 'expense' && monthKey(t.date) === k) total += t.amount;
-      arr.push({ key: k, label: SHORT[k % 12], total });
-    }
-    return arr;
-  }, [state.transactions]);
+  // what the Transactions card lists, after the filters
+  const listed = useMemo(() => mTxns.filter((t) => {
+    if (catFilter === 'uncat' && (t.categoryId || t.type !== 'expense')) return false;
+    if (catFilter && catFilter !== 'uncat' && t.categoryId !== catFilter) return false;
+    return inDateRange(t.date, range);
+  }), [mTxns, catFilter, range]);
+  // the donut highlights whichever slice matches the category filter
+  const donutSel = catFilter === null ? null : byCat.findIndex((b) => b.id === catFilter);
+  const pickSlice = (i: number | null) => { tick(); setCatFilter(i == null || i < 0 ? null : byCat[i].id); };
 
   if (mTxns.length === 0) {
     return (
@@ -190,7 +203,7 @@ function InsightsScreen({ month, setMonth }: any) {
 
   // group the month's transactions by day (newest day first) for the records list
   const days = (() => {
-    const sorted = [...mTxns].sort((a, b) => b.date - a.date);
+    const sorted = [...listed].sort((a, b) => b.date - a.date);
     const groups: { key: string; ts: number; items: Txn[]; out: number }[] = [];
     const idx: Record<string, number> = {};
     for (const t of sorted) {
@@ -219,8 +232,6 @@ function InsightsScreen({ month, setMonth }: any) {
 
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-      {/* tapping anywhere that isn't an interactive control clears the donut focus */}
-      <Pressable onPress={() => setDonutSel(null)}>
       <Text style={styles.pageTitle}>Insights</Text>
       <MonthBar month={month} setMonth={setMonth} />
 
@@ -235,7 +246,7 @@ function InsightsScreen({ month, setMonth }: any) {
       {byCat.length ? (
         <Card style={{ marginTop: 16 }}>
           <Text style={styles.cardTitle}>Where your money went</Text>
-          <Pressable style={{ marginTop: 8 }} onPress={() => setDonutSel(null)}>
+          <View style={{ marginTop: 8 }}>
             <DonutChart
               data={byCat.map((b) => ({ key: b.name, label: b.name, color: b.color, amount: b.amt }))}
               size={210}
@@ -244,31 +255,50 @@ function InsightsScreen({ month, setMonth }: any) {
               inkColor={C.ink}
               mutedColor={C.muted}
               selected={donutSel}
-              onSelect={setDonutSel}
+              onSelect={pickSlice}
             />
-            <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600', textAlign: 'center', marginTop: 2 }}>Tap a slice — or anywhere here — to reset</Text>
+            <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600', textAlign: 'center', marginTop: 2 }}>Tap a slice or a category to filter the list below</Text>
             <View style={{ marginTop: 14 }}>
-              {byCat.slice(0, 6).map((b, i) => (
-                <View key={i} style={styles.legendRow}>
-                  <View style={[styles.legendDot, { backgroundColor: b.color }]} />
-                  <Text style={styles.legendName} numberOfLines={1}>{b.name}</Text>
-                  <Text style={styles.legendAmt}>RM{money(b.amt)}</Text>
-                </View>
-              ))}
+              {byCat.slice(0, 6).map((b, i) => {
+                const on = catFilter === b.id;
+                return (
+                  <Pressable key={b.id} onPress={() => pickSlice(on ? null : i)} style={[styles.legendRow, on && styles.legendRowOn]}>
+                    <View style={[styles.legendDot, { backgroundColor: b.color }]} />
+                    <Text style={[styles.legendName, on && { color: C.primary, fontWeight: '800' }]} numberOfLines={1}>{b.name}</Text>
+                    <Text style={styles.legendAmt}>RM{money(b.amt)}</Text>
+                  </Pressable>
+                );
+              })}
             </View>
-          </Pressable>
+          </View>
         </Card>
       ) : null}
 
       <Card style={{ marginTop: 16 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={styles.cardTitle}>Transactions</Text>
+          <Text style={[styles.cardTitle, { marginBottom: 0 }]}>Transactions</Text>
           {days.length > 1 ? (
             <Pressable onPress={toggleAll} hitSlop={8}>
               <Text style={{ color: C.primary, fontWeight: '700', fontSize: 12.5 }}>{allCollapsed ? 'Expand all' : 'Collapse all'}</Text>
             </Pressable>
           ) : null}
         </View>
+
+        <FilterBar style={{ marginTop: 12 }} onClear={filtersOn ? clearFilters : null}>
+          <FilterButton icon="pricetag-outline" label="Category" value={categoryFilterLabel(catFilter, state.categories)} onPress={() => setCatSheet(true)} />
+          <FilterButton icon="calendar-outline" label="Dates" value={dateRangeLabel(range)} onPress={() => setDateSheet(true)} />
+        </FilterBar>
+        {filtersOn ? (
+          <Text style={styles.rangeSummary}>
+            {listed.length} of {mTxns.length} transaction{mTxns.length === 1 ? '' : 's'} · RM{money(listed.reduce((a, t) => (t.type === 'expense' ? a + t.amount : a), 0))} spent
+          </Text>
+        ) : null}
+        <CategoryFilterSheet visible={catSheet} value={catFilter} onChange={setCatFilter} onClose={() => setCatSheet(false)} onlyIds={spentIds} showUncategorized={hasUncat} />
+        <DateRangeSheet visible={dateSheet} value={range} min={monthFrom} max={monthTo} onChange={setRange} onClose={() => setDateSheet(false)} />
+
+        {days.length === 0 ? (
+          <Text style={[styles.subHint, { marginTop: 14 }]}>Nothing matches these filters.</Text>
+        ) : null}
         {days.map((g, gi) => {
           const open = !collapsed.has(g.key);
           return (
@@ -287,7 +317,6 @@ function InsightsScreen({ month, setMonth }: any) {
           );
         })}
       </Card>
-      </Pressable>
     </ScrollView>
   );
 }

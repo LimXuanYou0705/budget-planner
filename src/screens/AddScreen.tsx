@@ -1,20 +1,22 @@
 import React, { useState } from 'react';
-import { View, ScrollView, TextInput, Pressable } from 'react-native';
+import { View, TextInput, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, money, tint, formatTyped } from '../../theme';
 import { styles } from '../theme/styles';
 import { evalExpr, exprHasOp, fmtExpr, applyKey, tick } from '../lib/format';
+import { mostRecentCategoryId } from '../lib/categoryOrder';
 import { useStore, newId } from '../../store';
 import { GButton, Text } from '../components/primitives';
 import { DateField, CalcPad } from '../components/inputs';
+import { CategoryPicker } from '../components/CategoryPicker';
 
 function AddScreen({ go, openCategory, initialDate }: any) {
   const { state, dispatch } = useStore();
   const [amount, setAmount] = useState('0');
   const [type, setType] = useState<'expense' | 'income'>('expense');
-  const [catId, setCatId] = useState<string | null>(null);
+  // starts on whatever you picked last time, so a repeat spend is one tap fewer
+  const [catId, setCatId] = useState<string | null>(() => mostRecentCategoryId(state.categories, state.transactions));
   const [note, setNote] = useState('');
   // Defaults to the day you were viewing on Home (if opened from there), else today.
   const [date, setDate] = useState<number>(initialDate ?? Date.now());
@@ -30,7 +32,7 @@ function AddScreen({ go, openCategory, initialDate }: any) {
       type: 'addTransaction',
       txn: { id: newId(), amount: parsedAmt as number, categoryId: type === 'expense' ? catId : null, type, note: note.trim(), date },
     });
-    setAmount('0'); setNote(''); setCatId(null); setType('expense'); setDate(Date.now());
+    setAmount('0'); setNote(''); setType('expense'); setDate(Date.now());
     go('home');
   };
 
@@ -61,32 +63,21 @@ function AddScreen({ go, openCategory, initialDate }: any) {
       ) : null}
 
       {type === 'expense' ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 6, paddingHorizontal: 2 }} keyboardShouldPersistTaps="handled">
-          {state.categories.map((c) => {
-            const on = catId === c.id;
-            return (
-              <Pressable key={c.id} onPress={() => { tick(); setCatId(on ? null : c.id); }} style={[styles.chip, on && { borderColor: c.color, backgroundColor: tint(c.color, '1A') }]}>
-                <MaterialCommunityIcons name={c.icon as any} size={16} color={on ? c.color : C.inkSoft} />
-                <Text style={[styles.chipT, on && { color: c.color }]}>{c.name}</Text>
-              </Pressable>
-            );
-          })}
-          <Pressable onPress={() => openCategory()} style={styles.chipAdd}>
-            <Ionicons name="add" size={16} color={C.primary} />
-            <Text style={[styles.chipT, { color: C.primary }]}>New</Text>
-          </Pressable>
-        </ScrollView>
+        <CategoryPicker value={catId} onChange={setCatId} onCreate={() => openCategory()} />
       ) : (
-        // income has no category — identical ScrollView wrapper + chip as expense, so the row below sits at the exact same height
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 6, paddingHorizontal: 2 }} keyboardShouldPersistTaps="handled">
-          <View style={[styles.chip, { borderColor: tint(C.positive, '40'), backgroundColor: C.positiveSoft }]}>
-            <Ionicons name="trending-up" size={16} color={C.positive} />
-            <Text style={[styles.chipT, { color: C.positive }]}>Counts as extra income</Text>
+        // income has no category — same height as the picker so the row below never jumps
+        <View style={[styles.catPickBtn, { borderColor: tint(C.positive, '40'), backgroundColor: C.positiveSoft }]}>
+          <View style={[styles.pickerSwatchIc, { backgroundColor: tint(C.positive, '22') }]}>
+            <Ionicons name="trending-up" size={20} color={C.positive} />
           </View>
-        </ScrollView>
+          <View style={styles.flex}>
+            <Text style={[styles.catPickLabel, { color: C.positive }]}>Income</Text>
+            <Text style={[styles.catPickName, { color: C.positive }]}>Counts as extra income this month</Text>
+          </View>
+        </View>
       )}
 
-      {/* Date + note on one row — keeps the category chips above the fold. */}
+      {/* Date + note on one row — keeps the category picker above the fold. */}
       <View style={styles.metaRow}>
         <DateField value={date} onChange={setDate} compact />
         <View style={styles.metaNote}>

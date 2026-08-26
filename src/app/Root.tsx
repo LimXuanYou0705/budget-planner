@@ -17,6 +17,7 @@ import { TransactionsScreen } from '../screens/TransactionsScreen';
 import { TabBar } from './TabBar';
 import { IncomeSheet } from '../sheets/IncomeSheet';
 import { CategorySheet } from '../sheets/CategorySheet';
+import { CategoryDetailSheet } from '../sheets/CategoryDetailSheet';
 import { GoalSheet } from '../sheets/GoalSheet';
 import { RecurringSheet } from '../sheets/RecurringSheet';
 import { TxnSheet } from '../sheets/TxnSheet';
@@ -33,6 +34,8 @@ function Root() {
   const [goalSheet, setGoalSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
   const [recSheet, setRecSheet] = useState<{ open: boolean; editId?: string }>({ open: false });
   const openCategory = (id?: string) => setCatSheet({ open: true, editId: id });
+  // Tapping a category on Budget shows its detail; Edit lives inside that sheet.
+  const [catDetailId, setCatDetailId] = useState<string | null>(null);
   const openGoal = (id?: string) => setGoalSheet({ open: true, editId: id });
   const [budgetJump, setBudgetJump] = useState<string | null>(null);
   const goBudget = (section?: string) => { setBudgetJump(section ?? null); setTab('budget'); };
@@ -55,6 +58,7 @@ function Root() {
     const onBack = () => {
       if (welcome) { finishWelcome(); return true; }
       if (txnId) { setTxnId(null); return true; }
+      if (catDetailId) { setCatDetailId(null); return true; }
       if (goalSheet.open) { setGoalSheet({ open: false }); return true; }
       if (recSheet.open) { setRecSheet({ open: false }); return true; }
       if (catSheet.open) { setCatSheet({ open: false }); return true; }
@@ -64,7 +68,7 @@ function Root() {
     };
     const sub = BackHandler.addEventListener('hardwareBackPress', onBack);
     return () => sub.remove();
-  }, [welcome, txnId, goalSheet.open, recSheet.open, catSheet.open, incomeOpen, tab]);
+  }, [welcome, txnId, catDetailId, goalSheet.open, recSheet.open, catSheet.open, incomeOpen, tab]);
 
   // Auto-post recurring bills due this month (idempotent — guarded by lastPostedMonth).
   useEffect(() => {
@@ -148,7 +152,7 @@ function Root() {
             <HomeScreen go={setTab} goBudget={goBudget} openIncome={openIncome} openCategory={openCategory} openGoal={openGoal} openTxn={setTxnId} openAdd={openAdd} month={month} setMonth={setMonth} />
           </View>
           <View key="budget" style={styles.flex}>
-            <BudgetScreen openIncome={openIncome} openCategory={openCategory} openRecurring={openRecurring} openGoal={openGoal} month={month} jump={budgetJump} onJumped={() => setBudgetJump(null)} />
+            <BudgetScreen openIncome={openIncome} openCategory={openCategory} openCategoryDetail={setCatDetailId} openRecurring={openRecurring} openGoal={openGoal} month={month} jump={budgetJump} onJumped={() => setBudgetJump(null)} />
           </View>
           <View key="insights" style={styles.flex}>
             <InsightsScreen month={month} setMonth={setMonth} />
@@ -163,6 +167,7 @@ function Root() {
       <TabBar tab={tab} setTab={setTab} openAdd={openAdd} />
       <IncomeSheet visible={incomeOpen} onClose={() => setIncomeOpen(false)} />
       <CategorySheet sheet={catSheet} onClose={() => setCatSheet({ open: false })} />
+      <CategoryDetailSheet categoryId={catDetailId} month={month} onClose={() => setCatDetailId(null)} onEdit={openCategory} onOpenTxn={setTxnId} />
       <GoalSheet sheet={goalSheet} onClose={() => setGoalSheet({ open: false })} />
       <RecurringSheet sheet={recSheet} onClose={() => setRecSheet({ open: false })} />
       <TxnSheet txnId={txnId} onClose={() => setTxnId(null)} />

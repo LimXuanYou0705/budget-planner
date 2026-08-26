@@ -81,6 +81,18 @@ function useCountUp(target: number, duration = 700) {
   return val;
 }
 
+// A money figure that counts up to its value. Self-contained so the ~40 frames
+// of the animation re-render this one Text, not the whole screen around it.
+function CountUpMoney({ value, style, prefix }: { value: number; style?: any; prefix?: React.ReactNode }) {
+  const shown = useCountUp(value);
+  return (
+    <Text style={style}>
+      {prefix}
+      {money(Math.round(shown))}
+    </Text>
+  );
+}
+
 const Card = ({ children, style }: any) => <View style={[styles.card, style]}>{children}</View>;
 
 function GButton({ label, onPress, icon, disabled, light }: { label: string; onPress: () => void; icon?: IconName; disabled?: boolean; light?: boolean }) {
@@ -139,7 +151,7 @@ const TxnRow = memo(function TxnRow({ t, categories, showDate = true }: { t: Txn
         <MaterialCommunityIcons name={(isIncome ? 'cash-plus' : cat?.icon ?? 'shape-outline') as any} size={18} color={isIncome ? C.positive : cat?.color ?? C.muted} />
       </View>
       <View style={styles.flex}>
-        <Text style={styles.txnName}>{isIncome ? 'Income' : cat?.name ?? 'Uncategorized'}</Text>
+        <Text style={styles.txnName} numberOfLines={1}>{isIncome ? 'Income' : cat?.name ?? 'Uncategorized'}</Text>
         {sub ? <Text style={styles.txnDate} numberOfLines={1}>{sub}</Text> : null}
       </View>
       <Text style={[styles.txnAmt, { color: isIncome ? C.positive : C.danger, fontVariant: ['tabular-nums'] }]}>{isIncome ? '+' : '−'}RM{money(t.amount)}</Text>
@@ -147,4 +159,4 @@ const TxnRow = memo(function TxnRow({ t, categories, showDate = true }: { t: Txn
   );
 });
 
-export { Text, PressableScale, FadeInUp, Bar, useCountUp, Card, GButton, EmptyState, SectionHeader, TxnRow };
+export { Text, PressableScale, FadeInUp, Bar, useCountUp, CountUpMoney, Card, GButton, EmptyState, SectionHeader, TxnRow };

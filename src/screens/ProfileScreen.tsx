@@ -1,5 +1,5 @@
 import React, { useState, useContext } from 'react';
-import { View, ScrollView, Pressable, Switch, Platform } from 'react-native';
+import { View, ScrollView, Switch, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { File, Paths } from 'expo-file-system';
 import { StorageAccessFramework, writeAsStringAsync } from 'expo-file-system/legacy';
@@ -12,12 +12,18 @@ import { useStore } from '../../store';
 import { useDialog } from '../components/Dialog';
 import { PressableScale, Card, Text } from '../components/primitives';
 import { IncomeHistorySheet } from '../sheets/IncomeHistorySheet';
+import { buildSampleState } from '../lib/sampleData';
 
 function ProfileScreen({ openIncome }: any) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [histOpen, setHistOpen] = useState(false);
   const { mode, setMode } = useContext(ThemeCtx);
+  const loadSample = () =>
+    dialog('Load sample data?', 'This replaces everything with five months of example budgets, spending, goals and savings. Back up first if you have real data.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Load sample', style: 'destructive', onPress: () => dispatch({ type: 'importState', raw: buildSampleState() }) },
+    ]);
   const confirmReset = () =>
     dialog('Reset all data?', 'This permanently clears your income, categories and transactions.', [
       { text: 'Cancel', style: 'cancel' },
@@ -170,7 +176,7 @@ function ProfileScreen({ openIncome }: any) {
         <View style={styles.setDivider} />
         <Row icon="globe-outline" label="Currency" value="Ringgit (RM)" />
         <View style={styles.setDivider} />
-        <Row icon="information-circle-outline" label="Budget Planner" value="v1.0" />
+        <Row icon="information-circle-outline" label="Budget Planner" value="v1.1" />
       </Card>
 
       <Card style={{ paddingVertical: 14, marginTop: 16 }}>
@@ -214,6 +220,12 @@ function ProfileScreen({ openIncome }: any) {
       <Card style={{ paddingVertical: 6, marginTop: 16 }}>
         <Row icon="trash-outline" label="Reset all data" onPress={confirmReset} danger />
       </Card>
+      {__DEV__ ? (
+        // Development only — never shown in a release build.
+        <Card style={{ paddingVertical: 6, marginTop: 16 }}>
+          <Row icon="flask-outline" label="Load sample data (dev)" onPress={loadSample} />
+        </Card>
+      ) : null}
       <Text style={styles.footNote}>Your data lives only on this phone.</Text>
     </ScrollView>
     <IncomeHistorySheet visible={histOpen} onClose={() => setHistOpen(false)} />

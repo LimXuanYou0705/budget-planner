@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { View, Pressable, TextInput, ScrollView } from 'react-native';
+import { View, Pressable, TextInput } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors as C, gradient as G, money, tint } from '../../theme';
+import { colors as C, gradient as G, money } from '../../theme';
 import { styles } from '../theme/styles';
-import { parseMoney, tick } from '../lib/format';
+import { parseMoney } from '../lib/format';
 import { useStore } from '../../store';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField, DateField } from '../components/inputs';
+import { CategoryPicker } from '../components/CategoryPicker';
 import { useDialog } from '../components/Dialog';
 
 function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => void }) {
@@ -71,25 +71,7 @@ function TxnSheet({ txnId, onClose }: { txnId: string | null; onClose: () => voi
       <AmountField value={amount} onChangeText={setAmount} label="Amount" />
       {amount.length > 0 && amt == null ? <Text style={styles.errText}>Enter an amount greater than 0.</Text> : null}
 
-      {type === 'expense' ? (
-        <>
-          <Text style={styles.fieldLabel}>Category</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 2 }} keyboardShouldPersistTaps="handled">
-            {state.categories.map((c) => {
-              const on = catId === c.id;
-              return (
-                <Pressable key={c.id} onPress={() => { tick(); setCatId(on ? null : c.id); }} style={[styles.chip, on && { borderColor: c.color, backgroundColor: tint(c.color, '1A') }]}>
-                  <MaterialCommunityIcons name={c.icon as any} size={16} color={on ? c.color : C.inkSoft} />
-                  <Text style={[styles.chipT, on && { color: c.color }]}>{c.name}</Text>
-                </Pressable>
-              );
-            })}
-            {state.categories.length === 0 ? (
-              <Text style={{ color: C.muted, fontWeight: '600', fontSize: 13, alignSelf: 'center' }}>No categories yet</Text>
-            ) : null}
-          </ScrollView>
-        </>
-      ) : null}
+      {type === 'expense' ? <CategoryPicker value={catId} onChange={setCatId} /> : null}
 
       <Text style={styles.fieldLabel}>Note</Text>
       <TextInput value={note} onChangeText={setNote} placeholder="Optional" placeholderTextColor={C.faint} style={styles.field} maxLength={80} />

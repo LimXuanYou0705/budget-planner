@@ -15,11 +15,14 @@ A private, offline-first personal budgeting app for tracking income, expenses, a
 ## ✨ Features
 
 - 📊 **Zero-based budgeting** — categories with spending limits, every ringgit assigned
+- 🕰️ **Budget history** — change a budget from any month; earlier months keep what they had
+- 🏦 **Saved from budgets** — see how much each category's unspent budget has added up to
 - 🎯 **Savings goals** — emergency fund, investments, and sinking funds (with monthly targets)
 - ✨ **Auto-save leftover** — sweeps each finished month's leftover into savings automatically
 - 🔁 **Recurring bills** — auto-posted each month on their due day
 - 💰 **Malaysian salary calculator** — EPF / SOCSO / EIS / PCB deductions
-- 📈 **Insights** — spending & savings trends, category donut, per-month breakdowns
+- 📈 **Insights** — spending & savings trends, category donut, filter transactions by category and date range
+- ⚡ **Fast logging** — category picker remembers your most recent choices; 250+ icons and 50+ colours to tell categories apart
 - 🗓️ **Any-day logging** — record transactions on past days, not just today
 - 🌗 **Light & dark themes** — follows the system, or pick your own
 - 💾 **Local backup & restore** — export/import your data as JSON, no cloud required
@@ -39,6 +42,14 @@ npx expo start
 
 Then scan the QR code with **Expo Go**, or press `a` (Android) / `i` (iOS).
 
+Run the unit tests (pure logic: budget maths, calculator, category ordering) with:
+
+```bash
+npm test
+```
+
+In development builds, **Profile → Load sample data (dev)** fills the app with five months of example data.
+
 ## 🗂️ Project structure
 
 The UI lives under `src/`, grouped by responsibility:
@@ -50,11 +61,13 @@ theme.ts              # design system (light/dark palette, gradients, money help
 store.tsx             # app state + persistence (AsyncStorage), reducer + selectors
 salary.ts             # EPF / SOCSO / EIS / PCB salary calculator
 DonutChart.tsx        # standalone donut chart
-FlipCard.tsx          # animated flip card (home balance ⇄ total saved)
 src/
-  lib/format.ts       # money/date/calculator helpers, constants, types
+  lib/                # pure logic: money/date/calculator helpers, budget-savings maths,
+                      #   category ordering, icon & colour catalogues, sample data
+  lib/__tests__/      # Jest unit tests for the above
   theme/styles.ts     # StyleSheet + theme context (rebuilt on theme change)
-  components/          # shared UI: primitives, inputs, charts, dialog
+  components/         # shared UI: primitives, inputs, charts, flip card, pickers
+                      #   (category, icon, colour, date range), filter bar, dialog
   screens/            # Home, Budget, Add, Insights, Profile, Transactions
   sheets/             # bottom-sheet modals (income, category, goal, …)
   app/                # Root, TabBar, ErrorBoundary

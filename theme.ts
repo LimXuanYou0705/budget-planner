@@ -57,13 +57,9 @@ export const gradient = {
   ink: ['#1F2A40', '#131B2E'] as const,
 };
 
-export const PALETTE = ['#3B82F6', '#10B981', '#F59E0B', '#FB7185', '#22D3EE', '#A3E635', '#38BDF8', '#FBBF24'];
-
-// MaterialCommunityIcons names (rendered as colored vector icons)
-export const ICONS = [
-  'cart', 'food', 'home', 'car', 'gas-station', 'lightbulb', 'cellphone', 'movie',
-  'dumbbell', 'medical-bag', 'airplane', 'gift', 'tshirt-crew', 'coffee', 'piggy-bank', 'chart-line', 'school', 'parking',
-];
+// Category/goal colour options live in src/lib/colors.ts; re-exported so
+// existing imports from the theme keep working.
+export { PALETTE } from './src/lib/colors';
 
 export const radii = { sm: 12, md: 16, lg: 20, xl: 24, xxl: 28, pill: 999 };
 

@@ -1,14 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { View, Pressable, TextInput, ScrollView } from 'react-native';
+import { View, Pressable, TextInput } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors as C, gradient as G, tint, PALETTE, ICONS } from '../../theme';
+import { colors as C, gradient as G } from '../../theme';
 import { styles } from '../theme/styles';
 import { parseNonNeg } from '../lib/format';
+import { DEFAULT_GOAL_ICON } from '../lib/icons';
+import { DEFAULT_GOAL_COLOR } from '../lib/colors';
+import { ColorField, ColorPickerSheet } from '../components/ColorPickerSheet';
 import { useStore, newId } from '../../store';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField } from '../components/inputs';
+import { IconField, IconPickerSheet } from '../components/IconPickerSheet';
 import { useDialog } from '../components/Dialog';
 
 function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string }; onClose: () => void }) {
@@ -19,8 +22,10 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
   const [target, setTarget] = useState('');
   const [saved, setSaved] = useState('');
   const [monthly, setMonthly] = useState('');
-  const [icon, setIcon] = useState('piggy-bank');
-  const [color, setColor] = useState<string>(PALETTE[5]);
+  const [icon, setIcon] = useState<string>(DEFAULT_GOAL_ICON);
+  const [iconOpen, setIconOpen] = useState(false);
+  const [color, setColor] = useState<string>(DEFAULT_GOAL_COLOR);
+  const [colorOpen, setColorOpen] = useState(false);
   const [kind, setKind] = useState<'savings' | 'sinking'>('savings');
 
   useEffect(() => {
@@ -29,8 +34,8 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
       setTarget(editing ? String(editing.target / 100) : '');
       setSaved(editing ? String(editing.saved / 100) : '');
       setMonthly(editing && editing.monthlyTarget ? String(editing.monthlyTarget / 100) : '');
-      setIcon(editing?.icon ?? 'piggy-bank');
-      setColor(editing?.color ?? PALETTE[5]);
+      setIcon(editing?.icon ?? DEFAULT_GOAL_ICON);
+      setColor(editing?.color ?? DEFAULT_GOAL_COLOR);
       setKind(editing?.kind ?? 'savings');
     }
   }, [sheet.open]);
@@ -85,20 +90,12 @@ function GoalSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string
       <AmountField value={saved} onChangeText={setSaved} label="Saved so far" />
 
       <Text style={styles.fieldLabel}>Icon</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 2 }} keyboardShouldPersistTaps="handled">
-        {ICONS.map((ic) => (
-          <Pressable key={ic} onPress={() => setIcon(ic)} style={[styles.iconPick, icon === ic && { borderColor: color, backgroundColor: tint(color, '1A') }]}>
-            <MaterialCommunityIcons name={ic as any} size={24} color={icon === ic ? color : C.inkSoft} />
-          </Pressable>
-        ))}
-      </ScrollView>
+      <IconField value={icon} color={color} onPress={() => setIconOpen(true)} />
+      <IconPickerSheet visible={iconOpen} value={icon} color={color} onPick={setIcon} onClose={() => setIconOpen(false)} />
 
-      <Text style={styles.fieldLabel}>Color</Text>
-      <View style={styles.swatchRow}>
-        {PALETTE.map((p) => (
-          <Pressable key={p} onPress={() => setColor(p)} style={[styles.swatch, { backgroundColor: p }, color === p && styles.swatchOn]} />
-        ))}
-      </View>
+      <Text style={styles.fieldLabel}>Colour</Text>
+      <ColorField value={color} onPress={() => setColorOpen(true)} />
+      <ColorPickerSheet visible={colorOpen} value={color} icon={icon} name={name} onPick={setColor} onClose={() => setColorOpen(false)} />
 
       <View style={{ marginTop: 22 }}>
         <GButton label={editing ? 'Save goal' : 'Create goal'} icon="checkmark" onPress={save} disabled={!nameOk} />

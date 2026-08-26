@@ -22,12 +22,19 @@ export type Txn = {
   date: number;
 };
 
+// A budget change, effective from its month until the next entry.
+export type BudgetEntry = { month: number; budget: number }; // monthKey, sen
+
 export type Category = {
   id: string;
   name: string;
   icon: string;   // MaterialCommunityIcons name (e.g. 'cart', 'gas-station')
   color: string;
-  budget: number;
+  budget: number; // current monthly budget (sen) — mirrors the latest budgetHistory entry
+  // Dated budget changes, sorted ascending. The first entry doubles as the
+  // month the category came into existence, so past months before it have no
+  // budget (and can't accrue "saved from budget").
+  budgetHistory: BudgetEntry[];
 };
 
 export type Goal = {
@@ -99,7 +106,8 @@ type Action =
   | { type: 'updateIncomeEntry'; oldMonth: number; month: number; income: number; grossSalary: number }
   | { type: 'deleteIncomeEntry'; month: number }
   | { type: 'addCategory'; category: Category }
-  | { type: 'updateCategory'; id: string; patch: Partial<Category> }
+  // `budgetFrom`: the month a changed budget takes effect (defaults to now)
+  | { type: 'updateCategory'; id: string; patch: Partial<Omit<Category, 'budgetHistory'>>; budgetFrom?: number }
   | { type: 'deleteCategory'; id: string }
   | { type: 'addTransaction'; txn: Txn }
   | { type: 'updateTransaction'; id: string; patch: Partial<Txn> }
@@ -122,6 +130,13 @@ type Action =
 // keeping the list sorted ascending by month.
 function upsertIncome(history: IncomeEntry[], month: number, income: number, grossSalary: number): IncomeEntry[] {
   return [...history.filter((e) => e.month !== month), { month, income, grossSalary }].sort((a, b) => a.month - b.month);
+}
+
+// Insert/replace a category's budget entry for a month, keeping the list
+// sorted. Entries after `month` are dropped: a change made "from June" is the
+// budget from June onward, so a later (now stale) entry would contradict it.
+function upsertBudget(history: BudgetEntry[], month: number, budget: number): BudgetEntry[] {
+  return [...history.filter((e) => e.month < month), { month, budget }];
 }
 
 // Sync the convenience `income`/`grossSalary` fields to the most recent entry.
@@ -148,9 +163,15 @@ function reducer(state: State, action: Action): State {
     case 'updateCategory':
       return {
         ...state,
-        categories: state.categories.map((c) =>
-          c.id === action.id ? { ...c, ...action.patch } : c
-        ),
+        categories: state.categories.map((c) => {
+          if (c.id !== action.id) return c;
+          const next = { ...c, ...action.patch };
+          if (action.patch.budget != null && action.patch.budget !== c.budget) {
+            next.budgetHistory = upsertBudget(c.budgetHistory, action.budgetFrom ?? mk(Date.now()), action.patch.budget);
+            next.budget = next.budgetHistory[next.budgetHistory.length - 1].budget;
+          }
+          return next;
+        }),
       };
     case 'deleteCategory':
       return {
@@ -254,17 +275,6 @@ function loadState(parsed: any): State {
     if (!isFinite(n) || n < 0) return 0;
     return old ? Math.round(n * 100) : Math.round(n);
   };
-  const categories: Category[] = Array.isArray(parsed.categories)
-    ? parsed.categories
-        .filter((c: any) => c && typeof c.id === 'string')
-        .map((c: any) => ({
-          id: c.id,
-          name: String(c.name ?? 'Category').slice(0, 40),
-          icon: typeof c.icon === 'string' ? c.icon : 'shape-outline',
-          color: typeof c.color === 'string' ? c.color : '#5D6AF0',
-          budget: amt(c.budget),
-        }))
-    : [];
   const transactions: Txn[] = Array.isArray(parsed.transactions)
     ? parsed.transactions
         .filter((t: any) => t && typeof t.id === 'string' && (t.type === 'income' || t.type === 'expense'))
@@ -276,6 +286,30 @@ function loadState(parsed: any): State {
           note: typeof t.note === 'string' ? t.note : '',
           date: typeof t.date === 'number' && isFinite(t.date) ? t.date : Date.now(),
         }))
+    : [];
+  // Categories saved before budget history existed get one entry starting at the
+  // first month with any data, so their past months keep counting as budgeted.
+  const firstDataMonth = transactions.length ? Math.min(...transactions.map((t) => mk(t.date))) : mk(Date.now());
+  const categories: Category[] = Array.isArray(parsed.categories)
+    ? parsed.categories
+        .filter((c: any) => c && typeof c.id === 'string')
+        .map((c: any) => {
+          const budget = amt(c.budget);
+          const history: BudgetEntry[] = Array.isArray(c.budgetHistory)
+            ? c.budgetHistory
+                .filter((e: any) => e && typeof e.month === 'number' && isFinite(e.month))
+                .map((e: any) => ({ month: Math.round(e.month), budget: amt(e.budget) }))
+                .sort((a: BudgetEntry, b: BudgetEntry) => a.month - b.month)
+            : [];
+          return {
+            id: c.id,
+            name: String(c.name ?? 'Category').slice(0, 40),
+            icon: typeof c.icon === 'string' ? c.icon : 'shape-outline',
+            color: typeof c.color === 'string' ? c.color : '#5D6AF0',
+            budget: history.length ? history[history.length - 1].budget : budget,
+            budgetHistory: history.length ? history : [{ month: firstDataMonth, budget }],
+          };
+        })
     : [];
   const goals: Goal[] = Array.isArray(parsed.goals)
     ? parsed.goals
@@ -414,6 +448,20 @@ export const extraIncome = (s: State) =>
 
 export const totalBudgeted = (s: State) =>
   s.categories.reduce((a, c) => a + c.budget, 0);
+
+// The budget a category had in a given month: the latest entry on/before that
+// month, or 0 before the category existed.
+export const budgetAt = (c: Category, month: number): number => {
+  let best: BudgetEntry | null = null;
+  for (const e of c.budgetHistory) if (e.month <= month && (!best || e.month > best.month)) best = e;
+  return best ? best.budget : 0;
+};
+
+// A brand-new category: its history starts this month.
+export const newCategory = (fields: Omit<Category, 'budgetHistory'>): Category => ({
+  ...fields,
+  budgetHistory: [{ month: mk(Date.now()), budget: fields.budget }],
+});
 
 // Income in effect for a given month = the latest entry on/before that month.
 // Past months keep their own income even after a later raise. For months that
