@@ -24,7 +24,7 @@ function TabBar({ tab, setTab, openAdd }: { tab: string; setTab: (t: string) => 
     <View style={styles.tabbar}>
       <Tab name="home" icon="home-outline" iconOn="home" label="Home" />
       <Tab name="budget" icon="wallet-outline" iconOn="wallet" label="Budget" />
-      <PressableScale onPress={openAdd}>
+      <PressableScale onPress={() => openAdd()}>
         <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.fab, shadow.md]}>
           <Ionicons name="add" size={28} color="#fff" />
         </LinearGradient>

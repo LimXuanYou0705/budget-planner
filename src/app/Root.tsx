@@ -72,8 +72,12 @@ function Root() {
   // Add is an overlay too, so it unwinds to whatever opened it rather than
   // dumping you on Home — logging a spend from Insights should hand Insights back.
   const [addFrom, setAddFrom] = useState('home');
-  const openAdd = (from = tab) => {
+  // Which day a new transaction defaults to. A caller may pass the day being
+  // viewed; the tab-bar ＋ passes nothing → today.
+  const [addDate, setAddDate] = useState<number | null>(null);
+  const openAdd = (from = tab, date?: number) => {
     if (from !== 'add') setAddFrom(from); // pressing ＋ while already here keeps the original
+    setAddDate(date ?? null);
     setTab('add');
   };
   // Risk calculator — a sub-app, not a tab. You choose an account in a sheet
@@ -330,7 +334,7 @@ function Root() {
               openTxn={setTxnId}
               month={month}
               setMonth={setMonth}
-              openAdd={() => openAdd('home')}
+              openAdd={(date?: number) => openAdd('home', date)}
               openAssets={() => openAssets('home')}
               openTransactions={() => openTransactions('home')}
             />
@@ -347,7 +351,7 @@ function Root() {
         </PagerView>
         {/* Backing out returns you where you came from; saving always lands on Home,
             where the record you just made is waiting at the top of the list. */}
-        {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} back={() => setTab(addFrom)} openCategory={openCategory} openGoal={openGoal} openVehicle={openVehicle} /></View>}
+        {tab === 'add' && <View style={styles.overlay}><AddScreen go={setTab} back={() => setTab(addFrom)} openCategory={openCategory} openGoal={openGoal} openVehicle={openVehicle} initialDate={addDate} /></View>}
         {tab === 'transactions' && <View style={styles.overlay}><TransactionsScreen back={() => setTab(txnsFrom)} openTxn={setTxnId} initialAccount={txnsAccount} /></View>}
         {tab === 'assets' && (
           <View style={styles.overlay}>
@@ -390,7 +394,7 @@ function Root() {
           </View>
         )}
       </View>
-      <TabBar tab={tab} setTab={setTab} openAdd={openAdd} />
+      <TabBar tab={tab} setTab={setTab} openAdd={() => openAdd()} />
       <IncomeSheet visible={incomeOpen} onClose={() => setIncomeOpen(false)} />
       <CategorySheet sheet={catSheet} onClose={() => setCatSheet({ open: false })} />
       <GoalSheet sheet={goalSheet} onClose={() => setGoalSheet({ open: false })} />

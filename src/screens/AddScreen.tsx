@@ -20,7 +20,7 @@ import type { AddMode } from '../lib/txnType';
 
 const MODES = ['expense', 'income', 'transfer', 'save', 'payout'] as const;
 
-function AddScreen({ go, back, openCategory, openGoal, openVehicle }: any) {
+function AddScreen({ go, back, openCategory, openGoal, openVehicle, initialDate }: any) {
   const { state, dispatch } = useStore();
   const [amount, setAmount] = useState('0');
   const [type, setType] = useState<AddMode>('expense');
@@ -29,7 +29,8 @@ function AddScreen({ go, back, openCategory, openGoal, openVehicle }: any) {
   // the effect below covers the first open after an app launch
   const [goalId, setGoalId] = useState<string | null>(() => peekLastPicked()?.goalId ?? null);
   const [note, setNote] = useState('');
-  const [date, setDate] = useState<number>(Date.now());
+  // Defaults to the day the caller was viewing (if it passed one), else today.
+  const [date, setDate] = useState<number>(initialDate ?? Date.now());
   const [accountId, setAccountId] = useState<string | null>(() => peekLastPicked()?.accountId ?? null);
   // The fuel block, drafted here and edited in its own sheet. Vehicle and price
   // come from what you last chose; the odometer never does.

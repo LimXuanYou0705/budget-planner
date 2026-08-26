@@ -136,7 +136,11 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
   // already in memory — the store does not render until it has hydrated — so
   // animating toward it only delayed a number that was ready on the first frame,
   // and stepping between months meant reading a figure that was still moving.
-  const left = moneyIn - spent - saved;
+  // Saved can never reduce "left to spend" below what's actually left after
+  // spending — otherwise an already-banked (auto-swept) leftover, left stale when
+  // you later edit that month's spending, would drag the card negative.
+  const savedForLeft = Math.min(saved, Math.max(0, moneyIn - spent));
+  const left = moneyIn - spent - savedForLeft;
   const pct = moneyIn > 0 ? ((spent + saved) / moneyIn) * 100 : 0;
   const greet = greetNow();
   // money put into goals this month, and money taken back out to pay a bill
