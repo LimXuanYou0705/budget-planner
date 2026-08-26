@@ -67,7 +67,7 @@ function SavingsSplit({ inGoals, kept, onDetails }: { inGoals: number; kept: num
 // holding kept budget — the same picture the spending donut gives for expenses.
 const DONUT_LEGEND_MAX = 6;
 
-function SavingsDonut() {
+function SavingsDonut({ onDetails }: { onDetails: () => void }) {
   const { state } = useStore();
   const slices = useMemo(() => {
     const cur = monthKey(Date.now());
@@ -98,7 +98,9 @@ function SavingsDonut() {
             </View>
           ))}
           {slices.length > DONUT_LEGEND_MAX ? (
-            <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600' }}>+{slices.length - DONUT_LEGEND_MAX} more in Details</Text>
+            <Pressable onPress={() => { tick(); onDetails(); }} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+              <Text style={{ fontSize: 12.5, color: C.primary, fontWeight: '700' }}>+{slices.length - DONUT_LEGEND_MAX} more · see all ›</Text>
+            </Pressable>
           ) : null}
         </View>
       </View>
@@ -175,7 +177,7 @@ function TrendsCard({ month, setMonth, view, setView, children }: { month: numbe
           <View style={{ marginTop: 6 }}>
             <TrendsChart data={saveTrend} selected={month} onSelect={setMonth} />
           </View>
-          <SavingsDonut />
+          <SavingsDonut onDetails={() => setDetailsOpen(true)} />
           <SavingsDetailSheet visible={detailsOpen} month={month} onClose={() => setDetailsOpen(false)} />
         </View>
       )}
