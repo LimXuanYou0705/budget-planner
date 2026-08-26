@@ -8,7 +8,7 @@ import { tick } from '../lib/format';
 import type { IconName } from '../lib/format';
 import { PressableScale, Text } from '../components/primitives';
 
-function TabBar({ tab, setTab, openAdd }: { tab: string; setTab: (t: string) => void; openAdd: () => void }) {
+function TabBar({ tab, setTab, openAdd }: { tab: string; setTab: (t: string) => void; openAdd: (date?: number) => void }) {
   const Tab = ({ name, icon, iconOn, label }: { name: string; icon: IconName; iconOn: IconName; label: string }) => {
     const on = tab === name;
     return (

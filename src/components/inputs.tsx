@@ -179,25 +179,13 @@ function CalcPad({ onKey }: { onKey: (k: string) => void }) {
   );
 }
 
-// `cur` is the symbol shown beside the figure. It defaults to the app's own
-// currency; a trading account denominated in something else passes its own, and
-// nothing is converted — see lib/currency.
-function AmountField({ value, onChangeText, placeholder = '0', label, big, suffix, cur = 'RM' }: { value: string; onChangeText: (s: string) => void; placeholder?: string; label?: string; big?: boolean; suffix?: string; cur?: string }) {
+function AmountField({ value, onChangeText, placeholder = '0', label, big, suffix }: { value: string; onChangeText: (s: string) => void; placeholder?: string; label?: string; big?: boolean; suffix?: string }) {
   const [open, setOpen] = useState(false);
   const [expr, setExpr] = useState('0');
-  // Blur whatever text field you were in BEFORE the pad opens. A React Native
-  // Modal doesn't take focus off the input underneath it, so that input is still
-  // focused the whole time the pad is up — and when the pad unmounts, Android
-  // hands focus back and the keyboard springs open over the form you thought you
-  // had finished with. Dismissing on the way in means there is nothing to hand
-  // back to. (Tapping the backdrop always worked because SheetShell's own
-  // requestClose dismisses; = and Done bypassed it.)
-  const openPad = () => { Keyboard.dismiss(); setExpr(value && value.trim() !== '' ? value : '0'); setOpen(true); };
-  // Every exit goes through here, so no route out of the pad can skip the blur.
-  const closePad = () => { Keyboard.dismiss(); setOpen(false); };
+  const openPad = () => { setExpr(value && value.trim() !== '' ? value : '0'); setOpen(true); };
   const commit = (e: string) => { const r = evalExpr(e); onChangeText(r != null ? String(r / 100) : ''); };
   const onKey = (k: string) => {
-    if (k === '=') { const f = applyKey(expr, '='); setExpr(f); commit(f); closePad(); return; }
+    if (k === '=') { const f = applyKey(expr, '='); setExpr(f); commit(f); setOpen(false); return; }
     const next = applyKey(expr, k); setExpr(next); commit(next);
   };
   const shown = !!(value && value.trim() !== '');
@@ -205,19 +193,19 @@ function AmountField({ value, onChangeText, placeholder = '0', label, big, suffi
   return (
     <>
       <Pressable onPress={openPad} style={big ? styles.bigInput : styles.field}>
-        <Text style={big ? styles.bigInputCur : { color: C.muted, fontWeight: '700', marginRight: 6 }}>{cur}</Text>
+        <Text style={big ? styles.bigInputCur : { color: C.muted, fontWeight: '700', marginRight: 6 }}>RM</Text>
         <Text style={[big ? styles.bigInputField : styles.fieldInline, !shown && { color: C.faint }]} numberOfLines={1}>
           {shown ? formatTyped(value) : placeholder}
         </Text>
         {suffix ? <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5 }}>{suffix}</Text> : null}
       </Pressable>
-      <SheetShell visible={open} onClose={closePad}>
+      <SheetShell visible={open} onClose={() => setOpen(false)}>
         <View style={styles.calcHead}>
           <Text style={styles.calcLabel}>{label || 'Enter amount'}</Text>
-          <PressableScale onPress={closePad}><Text style={styles.calcDone}>Done</Text></PressableScale>
+          <PressableScale onPress={() => setOpen(false)}><Text style={styles.calcDone}>Done</Text></PressableScale>
         </View>
-        <Text style={styles.calcExpr} numberOfLines={1} adjustsFontSizeToFit>{cur} {fmtExpr(expr)}</Text>
-        <Text style={styles.calcResult}>{exprHasOp(expr) ? (result != null ? `= ${cur} ${money(result)}` : 'keep typing…') : ' '}</Text>
+        <Text style={styles.calcExpr} numberOfLines={1} adjustsFontSizeToFit>RM {fmtExpr(expr)}</Text>
+        <Text style={styles.calcResult}>{exprHasOp(expr) ? (result != null ? `= RM ${money(result)}` : 'keep typing…') : ' '}</Text>
         <CalcPad onKey={onKey} />
       </SheetShell>
     </>
@@ -226,11 +214,6 @@ function AmountField({ value, onChangeText, placeholder = '0', label, big, suffi
 
 function DateField({ value, onChange, compact, hero }: { value: number; onChange: (ts: number) => void; compact?: boolean; hero?: boolean }) {
   const [open, setOpen] = useState(false);
-  // Same reason as the calculator pad above: the field you were typing in keeps
-  // focus behind the Modal, and gets it back — keyboard and all — the moment the
-  // calendar closes. Blur on the way in, and on every way out.
-  const openCal = () => { Keyboard.dismiss(); setOpen(true); };
-  const closeCal = () => { Keyboard.dismiss(); setOpen(false); };
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const WDS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dayStart = (y: number, m: number, d: number) => new Date(y, m, d).getTime();
@@ -267,13 +250,13 @@ function DateField({ value, onChange, compact, hero }: { value: number; onChange
     if (dayStart(vy, vm, d) > todayTs) return;
     tick();
     onChange(new Date(vy, vm, d, 12, 0, 0, 0).getTime());
-    closeCal();
+    setOpen(false);
   };
 
   return (
     <>
       {hero ? (
-        <Pressable onPress={openCal} style={styles.dateHero} hitSlop={10}>
+        <Pressable onPress={() => setOpen(true)} style={styles.dateHero} hitSlop={10}>
           <Text style={styles.dateHeroTitle}>{heroTitle}</Text>
           <View style={styles.dateHeroSubRow}>
             <Text style={styles.dateHeroSub}>{heroSub}</Text>
@@ -281,19 +264,19 @@ function DateField({ value, onChange, compact, hero }: { value: number; onChange
           </View>
         </Pressable>
       ) : compact ? (
-        <Pressable onPress={openCal} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11 }}>
+        <Pressable onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11 }}>
           <Ionicons name="calendar-outline" size={15} color={C.primary} />
           <Text style={{ color: C.ink, fontWeight: '700', fontSize: 13.5 }} numberOfLines={1}>{labelText}</Text>
         </Pressable>
       ) : (
-        <Pressable onPress={openCal} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 12 }}>
+        <Pressable onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 12 }}>
           <Ionicons name="calendar-outline" size={18} color={C.primary} />
           <Text style={{ flex: 1, color: C.ink, fontWeight: '700', fontSize: 14.5 }}>{labelText}</Text>
           <Ionicons name="chevron-down" size={16} color={C.faint} />
         </Pressable>
       )}
 
-      <SheetShell visible={open} onClose={closeCal}>
+      <SheetShell visible={open} onClose={() => setOpen(false)}>
         <Text style={styles.sheetTitle}>Pick a date</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 4 }}>
           <PressableScale onPress={prevMonth} style={{ padding: 8 }}><Ionicons name="chevron-back" size={22} color={C.ink} /></PressableScale>
@@ -325,9 +308,7 @@ function DateField({ value, onChange, compact, hero }: { value: number; onChange
         </View>
 
         <View style={{ marginTop: 16, marginBottom: 4 }}>
-          {/* noon, matching a calendar pick — `date` is a day marker, and
-              balance comparisons are by day, so the clock time must not vary */}
-          <GButton label="Jump to today" icon="today-outline" onPress={() => { const n = new Date(); onChange(new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12, 0, 0, 0).getTime()); closeCal(); }} />
+          <GButton label="Jump to today" icon="today-outline" onPress={() => { onChange(Date.now()); setOpen(false); }} />
         </View>
       </SheetShell>
     </>

@@ -1,6 +1,6 @@
 {
   "name": "budget-planner",
-  "version": "1.4.0",
+  "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
     "@expo-google-fonts/ibm-plex-sans": "^0.4.1",
@@ -32,8 +32,8 @@
   },
   "scripts": {
     "start": "expo start",
-    "android": "expo run:android",
-    "ios": "expo run:ios",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
     "web": "expo start --web"
   },
   "private": true

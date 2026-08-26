@@ -1,88 +1,29 @@
 import React, { useState, useMemo } from 'react';
-import { View, Pressable, TextInput, FlatList, Platform, ScrollView } from 'react-native';
+import { View, Pressable, TextInput, FlatList, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, money } from '../../theme';
 import { styles } from '../theme/styles';
 import { SHORT, tick } from '../lib/format';
-import { useKeepScroll } from '../lib/keepScroll';
-import { useStore, goalByTxn } from '../../store';
+import { useStore } from '../../store';
 import type { Txn } from '../../store';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
-import { AccountChips } from '../components/AccountPicker';
-import { TypeFilter, AccountFilter, matchesType, matchesAccount } from '../components/TxnFilters';
-import type { TxnFilter, AcctFilter } from '../components/TxnFilters';
 import { useDialog } from '../components/Dialog';
 
-function TransactionsScreen({ back, openTxn, initialAccount }: any) {
-  // Unmounted the moment you back out, so its position has to be remembered
-  // somewhere that outlives it.
-  const keep = useKeepScroll('transactions');
+function TransactionsScreen({ go, openTxn }: any) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<TxnFilter>('all');
-  // Seeded from whoever opened the screen — e.g. tapping an account in Assets.
-  const [acctFilter, setAcctFilter] = useState<AcctFilter>(initialAccount ?? null);
-  // bulk assign: a set of selected ids, or null when not in assign mode
-  const [picked, setPicked] = useState<Set<string> | null>(null);
-  // Three lists, not one. Each chip row counts against everything in scope with
-  // the OTHER row applied, so its number answers "what do I get if I tap this?"
-  // rather than collapsing to zero the moment anything is picked.
-  const searched = useMemo(() => {
+  const [filter, setFilter] = useState<'all' | 'expense' | 'income'>('all');
+  const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return state.transactions;
     const nameOf = (id: string | null) => state.categories.find((c) => c.id === id)?.name ?? '';
-    return state.transactions.filter((t) => (t.note + ' ' + nameOf(t.categoryId)).toLowerCase().includes(q));
-  }, [state.transactions, state.categories, query]);
-  const typePool = useMemo(() => searched.filter((t) => matchesAccount(t, acctFilter)), [searched, acctFilter]);
-  const acctPool = useMemo(() => searched.filter((t) => matchesType(t, filter)), [searched, filter]);
-  const filtered = useMemo(() => typePool.filter((t) => matchesType(t, filter)), [typePool, filter]);
-
-  // txnId -> the goal it belongs to, so a 'save' or a fund payment can say
-  // which one on its row. Built once for the list, not per row.
-  const goalOf = useMemo(() => goalByTxn(state), [state.savings, state.goals]);
-  const inAssign = picked !== null;
-  const togglePick = (id: string) => {
-    tick();
-    setPicked((prev) => {
-      const n = new Set(prev ?? []);
-      if (n.has(id)) n.delete(id); else n.add(id);
-      return n;
+    return state.transactions.filter((t) => {
+      if (filter !== 'all' && t.type !== filter) return false;
+      if (!q) return true;
+      return (t.note + ' ' + nameOf(t.categoryId)).toLowerCase().includes(q);
     });
-  };
-  // The same rule the Add form enforces: a transfer needs two different accounts.
-  // Assigning "from" to a transfer that already moves money INTO that account
-  // would leave it sending money to itself — which the form refuses to let you
-  // create, so bulk assign must refuse to create it too.
-  const blocked = (t: Txn, accountId: string) => t.type === 'transfer' && t.toAccountId === accountId;
-  const assignPicked = (accountId: string) => {
-    if (!picked || picked.size === 0) return;
-    const chosen = state.transactions.filter((t) => picked.has(t.id));
-    const ok = chosen.filter((t) => !blocked(t, accountId));
-    const bad = chosen.length - ok.length;
-    const name = state.assetAccounts.find((a) => a.id === accountId)?.name ?? 'that account';
-    const apply = () => {
-      for (const t of ok) dispatch({ type: 'updateTransaction', id: t.id, patch: { accountId } });
-      setPicked(null);
-    };
-    if (ok.length === 0) {
-      dialog('Can’t assign these', `Every transfer you picked already moves money into ${name}, and a transfer can't have the same account on both sides.`);
-      return;
-    }
-    if (bad > 0) {
-      dialog(
-        'Some can’t be assigned',
-        `${bad} transfer${bad === 1 ? '' : 's'} already move money into ${name}, and a transfer can't have the same account on both sides.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: `Assign the other ${ok.length}`, onPress: apply },
-        ],
-      );
-      return;
-    }
-    apply();
-  };
+  }, [state.transactions, state.categories, query, filter]);
   const del = (t: Txn) =>
     dialog(
       'Delete transaction?',
@@ -103,9 +44,7 @@ function TransactionsScreen({ back, openTxn, initialAccount }: any) {
       if (idx[key] == null) { idx[key] = groups.length; groups.push({ key, ts: t.date, items: [], income: 0, expense: 0 }); }
       const g = groups[idx[key]];
       g.items.push(t);
-      // transfers show in the list but stay out of the day's in/out totals
-      if (t.type === 'income') g.income += t.amount;
-      else if (t.type === 'expense') g.expense += t.amount;
+      if (t.type === 'income') g.income += t.amount; else g.expense += t.amount;
     }
     return groups;
   }, [filtered]);
@@ -125,7 +64,7 @@ function TransactionsScreen({ back, openTxn, initialAccount }: any) {
   return (
     <View style={styles.flex}>
       <View style={styles.subHeader}>
-        <Pressable onPress={back} hitSlop={12} style={styles.backBtn}>
+        <Pressable onPress={() => go('home')} hitSlop={12} style={styles.backBtn}>
           <Ionicons name="chevron-back" size={22} color={C.ink} />
         </Pressable>
         <Text style={styles.subTitle}>All transactions</Text>
@@ -158,48 +97,24 @@ function TransactionsScreen({ back, openTxn, initialAccount }: any) {
               </Pressable>
             ) : null}
           </View>
-          <TypeFilter value={filter} onChange={setFilter} pool={typePool} />
-          <AccountFilter value={acctFilter} onChange={setAcctFilter} pool={acctPool} />
-
-          {/* Bulk assign — the only practical way to backfill history. */}
-          {state.assetAccounts.length > 0 && filtered.length > 0 ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, marginBottom: 10 }}>
-              <Pressable onPress={() => { tick(); setPicked(inAssign ? null : new Set()); }}>
-                <Text style={{ color: C.primary, fontWeight: '700', fontSize: 13 }}>
-                  {inAssign ? 'Cancel' : 'Select & assign'}
+          <View style={styles.filterRow}>
+            {(['all', 'expense', 'income'] as const).map((f) => (
+              <Pressable key={f} onPress={() => setFilter(f)} style={[styles.filterChip, filter === f && styles.filterChipOn]}>
+                <Text style={[styles.filterChipT, filter === f && { color: C.primary }]}>
+                  {f === 'all' ? 'All' : f === 'expense' ? 'Expenses' : 'Income'}
                 </Text>
               </Pressable>
-              {inAssign ? (
-                <>
-                  <Pressable onPress={() => { tick(); setPicked(new Set(filtered.map((t) => t.id))); }}>
-                    <Text style={{ color: C.primary, fontWeight: '700', fontSize: 13 }}>Select all {filtered.length}</Text>
-                  </Pressable>
-                  <View style={styles.flex} />
-                  <Text style={{ color: C.muted, fontWeight: '700', fontSize: 12.5 }}>{picked?.size ?? 0} picked</Text>
-                </>
-              ) : null}
-            </View>
-          ) : null}
-
-          {inAssign && (picked?.size ?? 0) > 0 ? (
-            <View style={{ paddingHorizontal: 18, marginBottom: 10 }}>
-              <Text style={[styles.fieldLabel, { marginTop: 0 }]}>Assign {picked?.size} to</Text>
-              <AccountChips value={null} onChange={(id) => { if (id) assignPicked(id); }} />
-            </View>
-          ) : null}
+            ))}
+          </View>
           {filtered.length === 0 ? (
             <Text style={styles.subHint}>No matching transactions.</Text>
           ) : (
             <FlatList
-              // keep supplies ref/onScroll/onContentSizeChange AND
-              // initialNumToRender: a virtualised list has to render enough rows
-              // for the saved offset to exist before it can scroll back to it.
-              {...keep.bind}
-              initialNumToRender={keep.initialNumToRender}
               data={days}
               keyExtractor={(d) => d.key}
               contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 130 }}
               showsVerticalScrollIndicator={false}
+              initialNumToRender={8}
               maxToRenderPerBatch={8}
               windowSize={11}
               removeClippedSubviews={Platform.OS === 'android'}
@@ -219,32 +134,14 @@ function TransactionsScreen({ back, openTxn, initialAccount }: any) {
                     </Pressable>
                     {open ? (
                       <Card>
-                        {g.items.map((t, i) => {
-                          const on = picked?.has(t.id) ?? false;
-                          return (
-                            <View key={t.id}>
-                              {i > 0 ? <View style={styles.txnSep} /> : null}
-                              <Pressable
-                                onPress={() => (inAssign ? togglePick(t.id) : openTxn(t.id))}
-                                onLongPress={() => (inAssign ? undefined : del(t))}
-                                delayLongPress={280}
-                                style={{ flexDirection: 'row', alignItems: 'center' }}
-                              >
-                                {inAssign ? (
-                                  <Ionicons
-                                    name={on ? 'checkbox' : 'square-outline'}
-                                    size={20}
-                                    color={on ? C.primary : C.faint}
-                                    style={{ marginRight: 10 }}
-                                  />
-                                ) : null}
-                                <View style={styles.flex}>
-                                  <TxnRow t={t} categories={state.categories} accounts={state.assetAccounts} goalOf={goalOf} />
-                                </View>
-                              </Pressable>
-                            </View>
-                          );
-                        })}
+                        {g.items.map((t, i) => (
+                          <View key={t.id}>
+                            {i > 0 ? <View style={styles.txnSep} /> : null}
+                            <Pressable onPress={() => openTxn(t.id)} onLongPress={() => del(t)} delayLongPress={280}>
+                              <TxnRow t={t} categories={state.categories} />
+                            </Pressable>
+                          </View>
+                        ))}
                       </Card>
                     ) : null}
                   </View>

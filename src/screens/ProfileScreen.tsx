@@ -8,23 +8,15 @@ import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { colors as C, money, tint } from '../../theme';
 import { styles, ThemeCtx } from '../theme/styles';
-import { useStore, archivedCategories, archivedAccounts, archivedGoals, liveGoals } from '../../store';
+import { useStore } from '../../store';
 import { useDialog } from '../components/Dialog';
 import { PressableScale, Card, Text } from '../components/primitives';
-import { AccountPill } from '../components/AccountPicker';
-import { GoalPill } from '../components/GoalPicker';
 import { IncomeHistorySheet } from '../sheets/IncomeHistorySheet';
-import { ArchiveSheet } from '../sheets/ArchiveSheet';
-import { WhatsNewSheet } from '../sheets/WhatsNewSheet';
-import { APP_VERSION } from '../lib/release';
 
-function ProfileScreen({ openIncome, go, openAssets, openRisk, openVehicle, openPetrol }: any) {
+function ProfileScreen({ openIncome }: any) {
   const { state, dispatch } = useStore();
   const dialog = useDialog();
   const [histOpen, setHistOpen] = useState(false);
-  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
-  const [archiveOpen, setArchiveOpen] = useState(false);
-  const archivedCount = archivedCategories(state).length + archivedAccounts(state).length + archivedGoals(state).length;
   const { mode, setMode } = useContext(ThemeCtx);
   const confirmReset = () =>
     dialog('Reset all data?', 'This permanently clears your income, categories and transactions.', [
@@ -97,8 +89,7 @@ function ProfileScreen({ openIncome, go, openAssets, openRisk, openVehicle, open
       (parsed.version === 2 ||
         Array.isArray(parsed.transactions) ||
         Array.isArray(parsed.categories) ||
-        Array.isArray(parsed.goals) ||
-        Array.isArray(parsed.assetRecords));
+        Array.isArray(parsed.goals));
     if (!looksLikeBackup) {
       dialog('Not a backup', 'That does not look like a Budget Planner backup.');
       return;
@@ -177,61 +168,9 @@ function ProfileScreen({ openIncome, go, openAssets, openRisk, openVehicle, open
         <View style={styles.setDivider} />
         <Row icon="time-outline" label="Income history" value={state.incomeHistory.length ? `${state.incomeHistory.length} change${state.incomeHistory.length === 1 ? '' : 's'}` : 'None yet'} onPress={() => setHistOpen(true)} />
         <View style={styles.setDivider} />
-        <Row icon="briefcase-outline" label="Assets" value={state.assetRecords.length ? `${state.assetRecords.length} record${state.assetRecords.length === 1 ? '' : 's'}` : 'None yet'} onPress={openAssets} />
-        <View style={styles.setDivider} />
-        <Row icon="archive-outline" label="Archived" value={archivedCount > 0 ? String(archivedCount) : 'None'} onPress={() => setArchiveOpen(true)} />
-        <View style={styles.setDivider} />
         <Row icon="globe-outline" label="Currency" value="Ringgit (RM)" />
         <View style={styles.setDivider} />
-        <Row icon="sparkles-outline" label="What's new" onPress={() => setWhatsNewOpen(true)} />
-        <View style={styles.setDivider} />
-        <Row icon="information-circle-outline" label="Budget Planner" value={`v${APP_VERSION}`} />
-      </Card>
-
-      {/* Vehicles are setup for the fuel tracking, so they sit with the thing
-          they configure rather than in the general settings list. */}
-      <Card style={{ paddingVertical: 14, marginTop: 16 }}>
-        <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 6, marginLeft: 2, letterSpacing: 0.5 }}>FUEL</Text>
-        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18, marginLeft: 2, marginBottom: 4 }}>
-          Add what you fill up, then switch on fuel tracking for your petrol category. The odometer and litres you log are what make km/L knowable.
-        </Text>
-        <Row
-          icon="car-outline"
-          label="Vehicles"
-          value={state.vehicles.length ? `${state.vehicles.length}` : 'None yet'}
-          onPress={() => openVehicle()}
-        />
-        <View style={styles.setDivider} />
-        <Row icon="speedometer-outline" label="Fuel economy" onPress={openPetrol} />
-      </Card>
-
-      {/* A sub-app, in its own card rather than in the list above, because it
-          shares nothing with the budget: its accounts are broker equity and its
-          figures never reach what you have left to spend. */}
-      <Card style={{ paddingVertical: 14, marginTop: 16 }}>
-        <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 6, marginLeft: 2, letterSpacing: 0.5 }}>TRADING</Text>
-        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18, marginLeft: 2, marginBottom: 4 }}>
-          Work out how much margin your open lots tie up, and whether it still fits the account behind them.
-        </Text>
-        <Row
-          icon="speedometer-outline"
-          label="Risk calculator"
-          value={state.riskAccounts.length ? `${state.riskAccounts.length} account${state.riskAccounts.length === 1 ? '' : 's'}` : 'Not set up'}
-          onPress={openRisk}
-        />
-      </Card>
-
-      {/* Income is posted as a real record on the 1st, so it can be seen, edited
-          and reconciled like anything else. All this setting decides is which
-          account it lands in. */}
-      <Card style={{ paddingVertical: 14, marginTop: 16 }}>
-        <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 6, marginLeft: 2, letterSpacing: 0.5 }}>WHERE YOUR INCOME LANDS</Text>
-        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, lineHeight: 18, marginLeft: 2 }}>
-          On the 1st of each month your income is added as a record. Pick the account it goes into and your balances will tally.
-        </Text>
-        <View style={{ marginTop: 10, flexDirection: 'row' }}>
-          <AccountPill value={state.salaryAccountId} onChange={(id) => dispatch({ type: 'setSalaryAccount', accountId: id })} label="Pick an account" />
-        </View>
+        <Row icon="information-circle-outline" label="Budget Planner" value="v1.0" />
       </Card>
 
       <Card style={{ paddingVertical: 14, marginTop: 16 }}>
@@ -266,23 +205,6 @@ function ProfileScreen({ openIncome, go, openAssets, openRisk, openVehicle, open
             thumbColor="#fff"
           />
         </View>
-
-        {/* Which goal receives the sweep. "New Savings goal" leaves it unset, so
-            the next sweep creates one — the original behaviour. */}
-        {state.sweepEnabled ? (
-          <View style={{ marginTop: 4 }}>
-            <Text style={[styles.fieldLabel, { marginTop: 6 }]}>Sweep into</Text>
-            <View style={{ flexDirection: 'row' }}>
-              <GoalPill
-                value={state.sweepGoalId}
-                onChange={(id) => dispatch({ type: 'setSweepGoal', goalId: id })}
-                label="Sweep into"
-                noneLabel="New Savings goal"
-                noneSub="One is created the first time a month is swept"
-              />
-            </View>
-          </View>
-        ) : null}
       </Card>
       <Card style={{ paddingVertical: 6, marginTop: 16 }}>
         <Row icon="cloud-upload-outline" label="Back up data" onPress={exportData} />
@@ -295,8 +217,6 @@ function ProfileScreen({ openIncome, go, openAssets, openRisk, openVehicle, open
       <Text style={styles.footNote}>Your data lives only on this phone.</Text>
     </ScrollView>
     <IncomeHistorySheet visible={histOpen} onClose={() => setHistOpen(false)} />
-    <ArchiveSheet visible={archiveOpen} onClose={() => setArchiveOpen(false)} />
-    <WhatsNewSheet visible={whatsNewOpen} onClose={() => setWhatsNewOpen(false)} all />
     </>
   );
 }
