@@ -6,10 +6,43 @@ import { colors as C, gradient as G, shadow, money } from '../../theme';
 import { styles } from '../theme/styles';
 import { monthKey, greetNow, tick } from '../lib/format';
 import type { IconName } from '../lib/format';
+import { keptSeries, keptTotalBefore } from '../lib/kept';
 import { useStore, incomeAt, savingsForMonth } from '../../store';
-import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, useCountUp, Text } from '../components/primitives';
+import type { Goal } from '../../store';
+import { PressableScale, Card, GButton, EmptyState, SectionHeader, TxnRow, CountUpMoney, Text } from '../components/primitives';
 import { DateField } from '../components/inputs';
-import FlipCard from '../../FlipCard';
+import { FlipCard } from '../components/FlipCard';
+
+// Back of the hero card. Memoised on the goals list so the count-up animation
+// on the front never re-renders this gradient face.
+const TotalSavedFace = React.memo(function TotalSavedFace({ goals, kept }: { goals: Goal[]; kept: number }) {
+  const inGoals = goals.reduce((a, g) => a + g.saved, 0);
+  const totalSaved = inGoals + kept;
+  const sav = goals.filter((g) => g.kind === 'savings').reduce((a, g) => a + g.saved, 0);
+  const sink = inGoals - sav;
+  const parts = [
+    sav > 0 ? `RM${money(sav)} savings` : null,
+    sink > 0 ? `RM${money(sink)} sinking funds` : null,
+    kept > 0 ? `RM${money(kept)} kept in categories` : null,
+  ].filter(Boolean);
+  return (
+    <LinearGradient colors={G.ink} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, shadow.lg, StyleSheet.absoluteFill]}>
+      <View style={styles.heroGlow} />
+      <View style={{ position: 'absolute', top: 14, right: 16 }}>
+        <Ionicons name="sync-outline" size={15} color="rgba(255,255,255,0.85)" />
+      </View>
+      <Text style={styles.heroLabel}>Total saved</Text>
+      <Text style={styles.heroBig}>
+        <Text style={styles.heroCur}>RM </Text>
+        {money(totalSaved)}
+      </Text>
+      <Text style={styles.heroWelcome}>
+        {parts.length ? parts.join('  ·  ') : 'Add a goal and start saving — your total shows here.'}
+      </Text>
+      <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '700', marginTop: 12 }}>Tap to flip back ↻</Text>
+    </LinearGradient>
+  );
+});
 
 function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn, openAdd, month, setMonth }: any) {
   const { state } = useStore();
@@ -31,9 +64,13 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
   // Saved can never reduce "left to spend" below what's actually left after
   // spending — otherwise an already-banked (auto-swept) leftover, left stale when
   // you later edit that month's spending, would drag the card negative.
+  // budget the categories have kept from finished months — part of Total saved
+  const keptTotal = useMemo(() => {
+    const cur = monthKey(Date.now());
+    return keptTotalBefore(keptSeries(state, cur - 1), cur);
+  }, [state.categories, state.transactions, state.incomeHistory]);
   const savedForLeft = Math.min(saved, Math.max(0, moneyIn - spent));
   const left = moneyIn - spent - savedForLeft;
-  const animLeft = useCountUp(left);
   const pct = moneyIn > 0 ? ((spent + saved) / moneyIn) * 100 : 0;
   const greet = greetNow();
   // records shown for the single selected day (the calendar/arrows pick the day)
@@ -90,10 +127,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
                 <Ionicons name="sync-outline" size={15} color="rgba(255,255,255,0.85)" />
               </View>
               <Text style={styles.heroLabel}>Left to spend this month</Text>
-              <Text style={styles.heroBig}>
-                <Text style={styles.heroCur}>RM </Text>
-                {money(Math.round(animLeft))}
-              </Text>
+              <CountUpMoney value={left} style={styles.heroBig} prefix={<Text style={styles.heroCur}>RM </Text>} />
               <View style={styles.heroTrack}>
                 <View style={[styles.heroFill, { width: (`${Math.max(2, Math.min(100, pct))}%` as any) }]} />
               </View>
@@ -115,30 +149,7 @@ function HomeScreen({ go, goBudget, openIncome, openCategory, openGoal, openTxn,
               </View>
             </LinearGradient>
           }
-          back={(() => {
-            const totalSaved = state.goals.reduce((a: number, g: any) => a + g.saved, 0);
-            const sav = state.goals.filter((g: any) => g.kind === 'savings').reduce((a: number, g: any) => a + g.saved, 0);
-            const sink = totalSaved - sav;
-            return (
-              <LinearGradient colors={G.ink} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, shadow.lg, StyleSheet.absoluteFill]}>
-                <View style={styles.heroGlow} />
-                <View style={{ position: 'absolute', top: 14, right: 16 }}>
-                  <Ionicons name="sync-outline" size={15} color="rgba(255,255,255,0.85)" />
-                </View>
-                <Text style={styles.heroLabel}>Total saved</Text>
-                <Text style={styles.heroBig}>
-                  <Text style={styles.heroCur}>RM </Text>
-                  {money(totalSaved)}
-                </Text>
-                <Text style={styles.heroWelcome}>
-                  {sav > 0 || sink > 0
-                    ? `RM${money(sav)} savings${sink > 0 ? `  ·  RM${money(sink)} sinking funds` : ''}`
-                    : 'Add a goal and start saving — your total shows here.'}
-                </Text>
-                <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: '700', marginTop: 12 }}>Tap to flip back ↻</Text>
-              </LinearGradient>
-            );
-          })()}
+          back={<TotalSavedFace goals={state.goals} kept={keptTotal} />}
         />
       ) : (
         <LinearGradient colors={G.primary} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.hero, shadow.lg]}>

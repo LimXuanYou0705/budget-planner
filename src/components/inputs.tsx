@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Pressable, Modal, ScrollView, Keyboard, Platform } from 'react-native';
+import { View, Pressable, Modal, Keyboard, Platform, TextInput } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import Reanimated, { useSharedValue, useAnimatedStyle, withTiming, withSpring, runOnJS, Easing as REasing } from 'react-native-reanimated';
+import Reanimated, { useSharedValue, useAnimatedStyle, useAnimatedScrollHandler, withTiming, withSpring, runOnJS, Easing as REasing } from 'react-native-reanimated';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { colors as C, money, formatTyped, radii } from '../../theme';
 import { styles } from '../theme/styles';
 import { Text, PressableScale, GButton } from './primitives';
-import { TOP, WIN, MONTHS, SHORT, monthKey, OPS, PAD_KEYS, evalExpr, applyKey, fmtExpr, exprHasOp, tick } from '../lib/format';
+import { TOP, WIN, MONTHS, SHORT, monthKey, startOfDay, OPS, PAD_KEYS, evalExpr, applyKey, fmtExpr, exprHasOp, tick } from '../lib/format';
 
 function SheetShell({ visible, onClose, children }: any) {
   const [mounted, setMounted] = useState(visible);
@@ -40,18 +40,32 @@ function SheetShell({ visible, onClose, children }: any) {
 
   const requestClose = () => { Keyboard.dismiss(); closeRef.current(); };
 
-  // Drag the handle down to dismiss; a small drag springs back. The whole gesture
-  // runs on the UI thread via gesture-handler + Reanimated worklets, so it tracks
-  // the finger at the display's refresh rate even when JS is busy.
+  // Drag anywhere on the sheet to dismiss; a small drag springs back. The whole
+  // gesture runs on the UI thread via gesture-handler + Reanimated worklets, so it
+  // tracks the finger at the display's refresh rate even when JS is busy.
+  //
+  // The pan runs *simultaneously* with the content ScrollView, and only takes
+  // over when the content is scrolled to the top and the finger moves down —
+  // so a long form still scrolls normally, and pulling past the top closes it.
+  const scrollY = useSharedValue(0);
+  const startedAtTop = useSharedValue(true);
+  const onScroll = useAnimatedScrollHandler({ onScroll: (e) => { scrollY.value = e.contentOffset.y; } });
+  const nativeScroll = Gesture.Native();
   const dragGesture = Gesture.Pan()
-    .activeOffsetY(8)
+    .activeOffsetY(10)
+    .failOffsetX([-20, 20])
+    .simultaneousWithExternalGesture(nativeScroll)
+    .onBegin(() => {
+      'worklet';
+      startedAtTop.value = scrollY.value <= 0;
+    })
     .onUpdate((e) => {
       'worklet';
-      dragY.value = e.translationY > 0 ? e.translationY : 0;
+      dragY.value = startedAtTop.value && e.translationY > 0 ? e.translationY : 0;
     })
     .onEnd((e) => {
       'worklet';
-      if (e.translationY > 120 || e.velocityY > 800) runOnJS(requestClose)();
+      if (startedAtTop.value && (e.translationY > 120 || e.velocityY > 800)) runOnJS(requestClose)();
       else dragY.value = withSpring(0, { damping: 20, stiffness: 220, mass: 0.6 });
     });
 
@@ -73,29 +87,49 @@ function SheetShell({ visible, onClose, children }: any) {
           <Pressable style={styles.flex} onPress={requestClose} />
         </Reanimated.View>
         <View style={styles.sheetWrap} pointerEvents="box-none">
-          <Reanimated.View
-            onLayout={(e) => { sheetH.value = e.nativeEvent.layout.height; }}
-            style={[styles.sheet, { marginBottom: kb, maxHeight: maxH }, sheetStyle]}
-          >
-            <GestureDetector gesture={dragGesture}>
+          <GestureDetector gesture={dragGesture}>
+            <Reanimated.View
+              onLayout={(e) => { sheetH.value = e.nativeEvent.layout.height; }}
+              style={[styles.sheet, { marginBottom: kb, maxHeight: maxH }, sheetStyle]}
+            >
               <View style={styles.handleZone}>
                 <View style={styles.handle} />
               </View>
-            </GestureDetector>
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              nestedScrollEnabled
-              bounces={false}
-              style={{ flexShrink: 1 }}
-              contentContainerStyle={{ paddingBottom: 6 }}
-            >
-              {children}
-            </ScrollView>
-          </Reanimated.View>
+              <GestureDetector gesture={nativeScroll}>
+                <Reanimated.ScrollView
+                  onScroll={onScroll}
+                  scrollEventThrottle={16}
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  nestedScrollEnabled
+                  bounces={false}
+                  overScrollMode="never"
+                  style={{ flexShrink: 1 }}
+                  contentContainerStyle={{ paddingBottom: 6 }}
+                >
+                  {children}
+                </Reanimated.ScrollView>
+              </GestureDetector>
+            </Reanimated.View>
+          </GestureDetector>
         </View>
       </GestureHandlerRootView>
     </Modal>
+  );
+}
+
+// Inline search box used at the top of picker sheets (icons, categories).
+function SearchField({ value, onChange, placeholder }: { value: string; onChange: (s: string) => void; placeholder: string }) {
+  return (
+    <View style={[styles.field, { marginTop: 14, gap: 8 }]}>
+      <Ionicons name="search" size={16} color={C.muted} />
+      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={C.faint} style={styles.fieldInline} autoCorrect={false} />
+      {value ? (
+        <Pressable onPress={() => onChange('')} hitSlop={8}>
+          <Ionicons name="close-circle" size={16} color={C.faint} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -212,13 +246,29 @@ function AmountField({ value, onChangeText, placeholder = '0', label, big, suffi
   );
 }
 
-function DateField({ value, onChange, compact, hero }: { value: number; onChange: (ts: number) => void; compact?: boolean; hero?: boolean }) {
+type DateFieldProps = {
+  value: number;
+  onChange: (ts: number) => void;
+  compact?: boolean;
+  hero?: boolean;
+  // selectable window (timestamps, day precision). Defaults: no lower bound, today as upper bound.
+  min?: number;
+  max?: number;
+  // shown on the compact pill instead of the date when `placeholder` is set and value is null-ish
+  label?: string;
+};
+
+function DateField({ value, onChange, compact, hero, min, max, label }: DateFieldProps) {
   const [open, setOpen] = useState(false);
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const WDS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dayStart = (y: number, m: number, d: number) => new Date(y, m, d).getTime();
   const now = new Date();
   const todayTs = dayStart(now.getFullYear(), now.getMonth(), now.getDate());
+  const maxTs = max != null ? Math.min(startOfDay(max), todayTs) : todayTs;
+  const minTs = min != null ? startOfDay(min) : Number.NEGATIVE_INFINITY;
+  const maxMonth = monthKey(maxTs);
+  const minMonth = min != null ? monthKey(minTs) : Number.NEGATIVE_INFINITY;
 
   const sd = new Date(value);
   const [vy, setVy] = useState(sd.getFullYear());
@@ -243,11 +293,15 @@ function DateField({ value, onChange, compact, hero }: { value: number; onChange
   const cells: (number | null)[] = [];
   for (let i = 0; i < firstWd; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(d);
-  const atCurMonth = vy === now.getFullYear() && vm === now.getMonth();
-  const prevMonth = () => { if (vm === 0) { setVy(vy - 1); setVm(11); } else setVm(vm - 1); };
-  const nextMonth = () => { if (atCurMonth) return; if (vm === 11) { setVy(vy + 1); setVm(0); } else setVm(vm + 1); };
+  const viewMonth = vy * 12 + vm;
+  const atLastMonth = viewMonth >= maxMonth;
+  const atFirstMonth = viewMonth <= minMonth;
+  const prevMonth = () => { if (atFirstMonth) return; if (vm === 0) { setVy(vy - 1); setVm(11); } else setVm(vm - 1); };
+  const nextMonth = () => { if (atLastMonth) return; if (vm === 11) { setVy(vy + 1); setVm(0); } else setVm(vm + 1); };
+  const outOfRange = (dts: number) => dts > maxTs || dts < minTs;
+  const todayAllowed = !outOfRange(todayTs);
   const pick = (d: number) => {
-    if (dayStart(vy, vm, d) > todayTs) return;
+    if (outOfRange(dayStart(vy, vm, d))) return;
     tick();
     onChange(new Date(vy, vm, d, 12, 0, 0, 0).getTime());
     setOpen(false);
@@ -266,7 +320,7 @@ function DateField({ value, onChange, compact, hero }: { value: number; onChange
       ) : compact ? (
         <Pressable onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11 }}>
           <Ionicons name="calendar-outline" size={15} color={C.primary} />
-          <Text style={{ color: C.ink, fontWeight: '700', fontSize: 13.5 }} numberOfLines={1}>{labelText}</Text>
+          <Text style={{ color: C.ink, fontWeight: '700', fontSize: 13.5 }} numberOfLines={1}>{label ? `${label} ${labelText}` : labelText}</Text>
         </Pressable>
       ) : (
         <Pressable onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.card, borderWidth: 1, borderColor: C.line, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 12 }}>
@@ -279,9 +333,9 @@ function DateField({ value, onChange, compact, hero }: { value: number; onChange
       <SheetShell visible={open} onClose={() => setOpen(false)}>
         <Text style={styles.sheetTitle}>Pick a date</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, marginBottom: 4 }}>
-          <PressableScale onPress={prevMonth} style={{ padding: 8 }}><Ionicons name="chevron-back" size={22} color={C.ink} /></PressableScale>
+          <PressableScale onPress={prevMonth} style={{ padding: 8, opacity: atFirstMonth ? 0.25 : 1 }}><Ionicons name="chevron-back" size={22} color={C.ink} /></PressableScale>
           <Text style={{ color: C.ink, fontWeight: '800', fontSize: 16 }}>{MONTHS[vm]} {vy}</Text>
-          <PressableScale onPress={nextMonth} style={{ padding: 8, opacity: atCurMonth ? 0.25 : 1 }}><Ionicons name="chevron-forward" size={22} color={C.ink} /></PressableScale>
+          <PressableScale onPress={nextMonth} style={{ padding: 8, opacity: atLastMonth ? 0.25 : 1 }}><Ionicons name="chevron-forward" size={22} color={C.ink} /></PressableScale>
         </View>
 
         <View style={{ flexDirection: 'row' }}>
@@ -294,25 +348,27 @@ function DateField({ value, onChange, compact, hero }: { value: number; onChange
           {cells.map((d, i) => {
             if (d == null) return <View key={i} style={{ width: '14.2857%', aspectRatio: 1 }} />;
             const dts = dayStart(vy, vm, d);
-            const future = dts > todayTs;
+            const off = outOfRange(dts);
             const isSel = dts === selTs;
             const isToday = dts === todayTs;
             return (
-              <Pressable key={i} onPress={() => pick(d)} disabled={future} style={{ width: '14.2857%', aspectRatio: 1, alignItems: 'center', justifyContent: 'center', padding: 3 }}>
+              <Pressable key={i} onPress={() => pick(d)} disabled={off} style={{ width: '14.2857%', aspectRatio: 1, alignItems: 'center', justifyContent: 'center', padding: 3 }}>
                 <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: isSel ? C.primary : 'transparent', borderWidth: !isSel && isToday ? 1.5 : 0, borderColor: C.primary }}>
-                  <Text style={{ color: isSel ? C.onPrimary : future ? C.faint : C.ink, fontWeight: isSel || isToday ? '800' : '600', fontSize: 14 }}>{d}</Text>
+                  <Text style={{ color: isSel ? C.onPrimary : off ? C.faint : C.ink, fontWeight: isSel || isToday ? '800' : '600', fontSize: 14 }}>{d}</Text>
                 </View>
               </Pressable>
             );
           })}
         </View>
 
-        <View style={{ marginTop: 16, marginBottom: 4 }}>
-          <GButton label="Jump to today" icon="today-outline" onPress={() => { onChange(Date.now()); setOpen(false); }} />
-        </View>
+        {todayAllowed ? (
+          <View style={{ marginTop: 16, marginBottom: 4 }}>
+            <GButton label="Jump to today" icon="today-outline" onPress={() => { onChange(Date.now()); setOpen(false); }} />
+          </View>
+        ) : null}
       </SheetShell>
     </>
   );
 }
 
-export { SheetShell, MonthPickerSheet, MonthBar, CalcPad, AmountField, DateField };
+export { SheetShell, SearchField, MonthPickerSheet, MonthBar, CalcPad, AmountField, DateField };

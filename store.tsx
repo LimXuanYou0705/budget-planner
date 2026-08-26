@@ -22,12 +22,19 @@ export type Txn = {
   date: number;
 };
 
+// A budget change, effective from its month until the next entry.
+export type BudgetEntry = { month: number; budget: number }; // monthKey, sen
+
 export type Category = {
   id: string;
   name: string;
   icon: string;   // MaterialCommunityIcons name (e.g. 'cart', 'gas-station')
   color: string;
-  budget: number;
+  budget: number; // current monthly budget (sen) — mirrors the latest budgetHistory entry
+  // Dated budget changes, sorted ascending. The first entry doubles as the
+  // month the category came into existence, so past months before it have no
+  // budget (and can't accrue "saved from budget").
+  budgetHistory: BudgetEntry[];
 };
 
 export type Goal = {
@@ -48,6 +55,10 @@ export type SavingEntry = {
   goalId: string;
   amount: number; // sen
   month: number;  // monthKey (year*12 + month) the saving was made in
+  // 'sweep' = created automatically at month end from unassigned income;
+  // absent = you added it yourself. Sweeps are recomputed, so they must be
+  // tellable apart from your own contributions.
+  source?: 'sweep';
 };
 
 export type Recurring = {
@@ -91,6 +102,9 @@ const initialState: State = { income: 0, grossSalary: 0, incomeHistory: [], cate
 const mk = (ts: number) => { const d = new Date(ts); return d.getFullYear() * 12 + d.getMonth(); };
 
 const STORAGE_KEY = 'budgetPlanner.state.v1';
+// Bumped when the month-end rule changed to let categories keep unspent budget
+// (kept version 1). Saves from before are migrated once in loadState.
+const KEPT_VERSION = 1;
 
 type Action =
   | { type: 'hydrate'; state: Partial<State> }
@@ -99,7 +113,8 @@ type Action =
   | { type: 'updateIncomeEntry'; oldMonth: number; month: number; income: number; grossSalary: number }
   | { type: 'deleteIncomeEntry'; month: number }
   | { type: 'addCategory'; category: Category }
-  | { type: 'updateCategory'; id: string; patch: Partial<Category> }
+  // `budgetFrom`: the month a changed budget takes effect (defaults to now)
+  | { type: 'updateCategory'; id: string; patch: Partial<Omit<Category, 'budgetHistory'>>; budgetFrom?: number }
   | { type: 'deleteCategory'; id: string }
   | { type: 'addTransaction'; txn: Txn }
   | { type: 'updateTransaction'; id: string; patch: Partial<Txn> }
@@ -122,6 +137,13 @@ type Action =
 // keeping the list sorted ascending by month.
 function upsertIncome(history: IncomeEntry[], month: number, income: number, grossSalary: number): IncomeEntry[] {
   return [...history.filter((e) => e.month !== month), { month, income, grossSalary }].sort((a, b) => a.month - b.month);
+}
+
+// Insert/replace a category's budget entry for a month, keeping the list
+// sorted. Entries after `month` are dropped: a change made "from June" is the
+// budget from June onward, so a later (now stale) entry would contradict it.
+function upsertBudget(history: BudgetEntry[], month: number, budget: number): BudgetEntry[] {
+  return [...history.filter((e) => e.month < month), { month, budget }];
 }
 
 // Sync the convenience `income`/`grossSalary` fields to the most recent entry.
@@ -148,9 +170,15 @@ function reducer(state: State, action: Action): State {
     case 'updateCategory':
       return {
         ...state,
-        categories: state.categories.map((c) =>
-          c.id === action.id ? { ...c, ...action.patch } : c
-        ),
+        categories: state.categories.map((c) => {
+          if (c.id !== action.id) return c;
+          const next = { ...c, ...action.patch };
+          if (action.patch.budget != null && action.patch.budget !== c.budget) {
+            next.budgetHistory = upsertBudget(c.budgetHistory, action.budgetFrom ?? mk(Date.now()), action.patch.budget);
+            next.budget = next.budgetHistory[next.budgetHistory.length - 1].budget;
+          }
+          return next;
+        }),
       };
     case 'deleteCategory':
       return {
@@ -254,17 +282,6 @@ function loadState(parsed: any): State {
     if (!isFinite(n) || n < 0) return 0;
     return old ? Math.round(n * 100) : Math.round(n);
   };
-  const categories: Category[] = Array.isArray(parsed.categories)
-    ? parsed.categories
-        .filter((c: any) => c && typeof c.id === 'string')
-        .map((c: any) => ({
-          id: c.id,
-          name: String(c.name ?? 'Category').slice(0, 40),
-          icon: typeof c.icon === 'string' ? c.icon : 'shape-outline',
-          color: typeof c.color === 'string' ? c.color : '#5D6AF0',
-          budget: amt(c.budget),
-        }))
-    : [];
   const transactions: Txn[] = Array.isArray(parsed.transactions)
     ? parsed.transactions
         .filter((t: any) => t && typeof t.id === 'string' && (t.type === 'income' || t.type === 'expense'))
@@ -276,6 +293,30 @@ function loadState(parsed: any): State {
           note: typeof t.note === 'string' ? t.note : '',
           date: typeof t.date === 'number' && isFinite(t.date) ? t.date : Date.now(),
         }))
+    : [];
+  // Categories saved before budget history existed get one entry starting at the
+  // first month with any data, so their past months keep counting as budgeted.
+  const firstDataMonth = transactions.length ? Math.min(...transactions.map((t) => mk(t.date))) : mk(Date.now());
+  const categories: Category[] = Array.isArray(parsed.categories)
+    ? parsed.categories
+        .filter((c: any) => c && typeof c.id === 'string')
+        .map((c: any) => {
+          const budget = amt(c.budget);
+          const history: BudgetEntry[] = Array.isArray(c.budgetHistory)
+            ? c.budgetHistory
+                .filter((e: any) => e && typeof e.month === 'number' && isFinite(e.month))
+                .map((e: any) => ({ month: Math.round(e.month), budget: amt(e.budget) }))
+                .sort((a: BudgetEntry, b: BudgetEntry) => a.month - b.month)
+            : [];
+          return {
+            id: c.id,
+            name: String(c.name ?? 'Category').slice(0, 40),
+            icon: typeof c.icon === 'string' ? c.icon : 'shape-outline',
+            color: typeof c.color === 'string' ? c.color : '#5D6AF0',
+            budget: history.length ? history[history.length - 1].budget : budget,
+            budgetHistory: history.length ? history : [{ month: firstDataMonth, budget }],
+          };
+        })
     : [];
   const goals: Goal[] = Array.isArray(parsed.goals)
     ? parsed.goals
@@ -324,7 +365,7 @@ function loadState(parsed: any): State {
     }
   }
   const goalIds = new Set(goals.map((g) => g.id));
-  const savings: SavingEntry[] = Array.isArray(parsed.savings)
+  let savings: SavingEntry[] = Array.isArray(parsed.savings)
     ? parsed.savings
         .filter((s: any) => s && typeof s.id === 'string' && typeof s.goalId === 'string' && goalIds.has(s.goalId))
         .map((s: any) => ({
@@ -332,10 +373,57 @@ function loadState(parsed: any): State {
           goalId: s.goalId,
           amount: amt(s.amount),
           month: typeof s.month === 'number' && isFinite(s.month) ? Math.round(s.month) : mk(Date.now()),
+          ...(s.source === 'sweep' ? { source: 'sweep' as const } : {}),
         }))
     : [];
   const latest = incomeHistory.length ? incomeHistory[incomeHistory.length - 1] : null;
   const sweepGoalId = typeof parsed.sweepGoalId === 'string' && goalIds.has(parsed.sweepGoalId) ? parsed.sweepGoalId : null;
+  let sweptThrough = typeof parsed.sweptThrough === 'number' && isFinite(parsed.sweptThrough) ? Math.round(parsed.sweptThrough) : mk(Date.now()) - 1;
+
+  // One-time migration to the "categories keep unspent budget" rule. Old sweeps
+  // moved ALL leftover into the Savings goal, including what categories should
+  // now have kept — so they are removed here and every finished month is swept
+  // again by the new rule on the next launch. Old sweep entries carry no tag;
+  // one is recognised as the month's only entry into the sweep goal whose
+  // amount equals that month's leftover exactly. Anything ambiguous is left as
+  // a manual contribution, so nothing you added by hand is ever removed.
+  if (parsed.keptVersion !== KEPT_VERSION && sweepGoalId) {
+    const incByM = new Map<number, number>();
+    const expByM = new Map<number, number>();
+    for (const t of transactions) {
+      const m = mk(t.date);
+      if (t.type === 'income') incByM.set(m, (incByM.get(m) ?? 0) + t.amount);
+      else expByM.set(m, (expByM.get(m) ?? 0) + t.amount);
+    }
+    const incomeFor = (m: number) => {
+      let best: IncomeEntry | null = null;
+      let earliest: IncomeEntry | null = null;
+      for (const e of incomeHistory) {
+        if (e.month <= m && (!best || e.month > best.month)) best = e;
+        if (!earliest || e.month < earliest.month) earliest = e;
+      }
+      return (best ?? earliest)?.income ?? 0;
+    };
+    const removed = new Map<string, number>(); // goalId → sen taken back out
+    const keep: SavingEntry[] = [];
+    const byMonth = new Map<number, SavingEntry[]>();
+    for (const s of savings) { const arr = byMonth.get(s.month) ?? []; arr.push(s); byMonth.set(s.month, arr); }
+    for (const [m, entries] of byMonth) {
+      const candidates = entries.filter((s) => s.goalId === sweepGoalId && !s.source);
+      const others = entries.filter((s) => !candidates.includes(s));
+      const leftover = incomeFor(m) + (incByM.get(m) ?? 0) - (expByM.get(m) ?? 0) - others.reduce((a, s) => a + s.amount, 0);
+      const isSweep = m <= sweptThrough && candidates.length === 1 && candidates[0].amount === leftover;
+      for (const s of entries) {
+        if (isSweep && s === candidates[0]) removed.set(s.goalId, (removed.get(s.goalId) ?? 0) + s.amount);
+        else keep.push(s);
+      }
+    }
+    savings = keep;
+    for (const g of goals) if (removed.has(g.id)) g.saved = Math.max(0, g.saved - removed.get(g.id)!);
+    // re-sweep everything from the start under the new rule
+    const first = transactions.length ? Math.min(...transactions.map((t) => mk(t.date))) : mk(Date.now());
+    sweptThrough = Math.min(sweptThrough, first - 1);
+  }
   return {
     income: latest ? latest.income : amt(parsed.income),
     grossSalary: latest ? latest.grossSalary : amt(parsed.grossSalary),
@@ -347,8 +435,7 @@ function loadState(parsed: any): State {
     savings,
     sweepEnabled: typeof parsed.sweepEnabled === 'boolean' ? parsed.sweepEnabled : true,
     sweepGoalId,
-    // existing data: start sweeping from next month-end (no surprise retroactive sweep)
-    sweptThrough: typeof parsed.sweptThrough === 'number' && isFinite(parsed.sweptThrough) ? Math.round(parsed.sweptThrough) : mk(Date.now()) - 1,
+    sweptThrough,
   };
 }
 
@@ -379,7 +466,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // overwrite saved data with the empty starting state).
   useEffect(() => {
     if (!hydrated) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, version: 2 })).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, version: 2, keptVersion: KEPT_VERSION })).catch(() => {});
   }, [state, hydrated]);
 
   if (!hydrated) return null; // brief blank while reading storage (milliseconds)
@@ -415,6 +502,20 @@ export const extraIncome = (s: State) =>
 export const totalBudgeted = (s: State) =>
   s.categories.reduce((a, c) => a + c.budget, 0);
 
+// The budget a category had in a given month: the latest entry on/before that
+// month, or 0 before the category existed.
+export const budgetAt = (c: Category, month: number): number => {
+  let best: BudgetEntry | null = null;
+  for (const e of c.budgetHistory) if (e.month <= month && (!best || e.month > best.month)) best = e;
+  return best ? best.budget : 0;
+};
+
+// A brand-new category: its history starts this month.
+export const newCategory = (fields: Omit<Category, 'budgetHistory'>): Category => ({
+  ...fields,
+  budgetHistory: [{ month: mk(Date.now()), budget: fields.budget }],
+});
+
 // Income in effect for a given month = the latest entry on/before that month.
 // Past months keep their own income even after a later raise. For months that
 // predate your first income entry we fall back to the earliest one, so a month
@@ -438,3 +539,12 @@ export const savedInMonth = (s: State, goalId: string, month: number) =>
 // Total saved across all goals in a given month — this reduces that month's left-to-spend.
 export const savingsForMonth = (s: State, month: number) =>
   s.savings.filter((e) => e.month === month).reduce((a, e) => a + e.amount, 0);
+
+// Only what you contributed yourself that month (month-end sweeps excluded).
+export const manualSavingsForMonth = (s: State, month: number) =>
+  s.savings.filter((e) => e.month === month && e.source !== 'sweep').reduce((a, e) => a + e.amount, 0);
+
+// Everything in goals, whatever its source.
+export const goalsTotal = (s: State) => s.goals.reduce((a, g) => a + g.saved, 0);
+
+export { KEPT_VERSION, loadState };

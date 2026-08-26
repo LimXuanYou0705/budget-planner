@@ -1,15 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { View, Pressable, TextInput, ScrollView } from 'react-native';
+import { View, Pressable, TextInput } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors as C, gradient as G, money, tint } from '../../theme';
+import { colors as C, gradient as G, money } from '../../theme';
 import { styles } from '../theme/styles';
-import { parseMoney, tick } from '../lib/format';
+import { parseMoney } from '../lib/format';
 import { useStore, newId } from '../../store';
 import { calcSalary } from '../../salary';
 import { Text, GButton } from '../components/primitives';
 import { SheetShell, AmountField } from '../components/inputs';
+import { CategoryPicker } from '../components/CategoryPicker';
 import { useDialog } from '../components/Dialog';
 
 function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: string }; onClose: () => void }) {
@@ -115,25 +115,7 @@ function RecurringSheet({ sheet, onClose }: { sheet: { open: boolean; editId?: s
         </>
       ) : null}
 
-      {type === 'expense' ? (
-        <>
-          <Text style={styles.fieldLabel}>Category</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingVertical: 2 }} keyboardShouldPersistTaps="handled">
-            {state.categories.map((c) => {
-              const on = catId === c.id;
-              return (
-                <Pressable key={c.id} onPress={() => { tick(); setCatId(on ? null : c.id); }} style={[styles.chip, on && { borderColor: c.color, backgroundColor: tint(c.color, '1A') }]}>
-                  <MaterialCommunityIcons name={c.icon as any} size={16} color={on ? c.color : C.inkSoft} />
-                  <Text style={[styles.chipT, on && { color: c.color }]}>{c.name}</Text>
-                </Pressable>
-              );
-            })}
-            {state.categories.length === 0 ? (
-              <Text style={{ color: C.muted, fontWeight: '600', fontSize: 13, alignSelf: 'center' }}>No categories yet</Text>
-            ) : null}
-          </ScrollView>
-        </>
-      ) : null}
+      {type === 'expense' ? <CategoryPicker value={catId} onChange={setCatId} /> : null}
 
       <Text style={styles.fieldLabel}>Day of month (1–28)</Text>
       <View style={styles.field}>

@@ -24,6 +24,12 @@ const monthKey = (ts: number) => {
   const d = new Date(ts);
   return d.getFullYear() * 12 + d.getMonth();
 };
+// first / last instant of a monthKey, for date-range bounds
+const monthStartTs = (month: number) => new Date(Math.floor(month / 12), month % 12, 1).getTime();
+const monthEndTs = (month: number) => new Date(Math.floor(month / 12), (month % 12) + 1, 0, 23, 59, 59, 999).getTime();
+const monthLabel = (month: number) => `${MONTHS[month % 12]} ${Math.floor(month / 12)}`;
+// local midnight of the day containing ts
+const startOfDay = (ts: number) => { const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
 // ---- input validation (money is kept as integer sen everywhere) ----
 const MAX_RM = 100_000_000; // RM100m sanity ceiling
 // parse a Ringgit string → integer sen (> 0), or null when invalid
@@ -106,7 +112,7 @@ const TABS = ['home', 'budget', 'insights', 'profile']; // swipeable pager order
 const PAD_KEYS = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '.', '0', 'del', '+'];
 
 export {
-  TOP, WIN, MONTHS, SHORT, fmtDate, greetNow, monthKey, MAX_RM,
+  TOP, WIN, MONTHS, SHORT, fmtDate, greetNow, monthKey, monthStartTs, monthEndTs, monthLabel, startOfDay, MAX_RM,
   parseMoney, parseNonNeg, OPS, lastSeg, evalExpr, applyKey, fmtExpr,
   exprHasOp, tick, TABS, PAD_KEYS,
 };

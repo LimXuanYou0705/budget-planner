@@ -1,9 +1,10 @@
 import React from 'react';
 import { View, Pressable } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import Svg, { Circle } from 'react-native-svg';
 import { colors as C, money } from '../../theme';
 import { styles } from '../theme/styles';
-import { Text, Card } from './primitives';
+import { Text, PressableScale } from './primitives';
 import type { Goal } from '../../store';
 
 function Donut({ data, size = 144, stroke = 22 }: { data: { color: string; amt: number }[]; size?: number; stroke?: number }) {
@@ -60,33 +61,53 @@ function TrendsChart({ data, selected, onSelect }: { data: { key: number; label:
   );
 }
 
-function SavingsTotalCard({ goals, total, thisMonth }: { goals: Goal[]; total: number; thisMonth: number }) {
-  const funded = goals.filter((g) => g.saved > 0);
+// Total saved = money in goals + budget the categories kept. The bar shows the
+// split; kept money is the grey segment at the end. Only the biggest few show
+// in the legend — tap the card for the full breakdown.
+const LEGEND_MAX = 4;
+
+function SavingsTotalCard({ goals, inGoals, kept, thisMonth, onPress }: { goals: Goal[]; inGoals: number; kept: number; thisMonth: number; onPress: () => void }) {
+  const total = inGoals + kept;
+  const slices: { key: string; name: string; color: string; amount: number }[] = goals
+    .filter((g) => g.saved > 0)
+    .map((g) => ({ key: g.id, name: g.name, color: g.color, amount: g.saved }));
+  if (kept > 0) slices.push({ key: 'kept', name: 'Kept in categories', color: C.faint, amount: kept });
+  slices.sort((a, b) => b.amount - a.amount);
+  const shown = slices.slice(0, LEGEND_MAX);
+  const more = slices.length - shown.length;
   return (
-    <Card style={{ marginBottom: 12 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+    <PressableScale onPress={onPress} style={[styles.card, { marginBottom: 12 }]}>
+      <View style={styles.savTotHead}>
         <Text style={styles.savTotLabel}>TOTAL SAVED</Text>
-        {thisMonth > 0 ? <Text style={styles.savTotDelta}>+RM{money(thisMonth)} this month</Text> : null}
+        {thisMonth > 0 ? <Text style={styles.savTotDelta} numberOfLines={1}>+RM{money(thisMonth)} this month</Text> : null}
       </View>
-      <Text style={styles.savTotBig}>RM{money(total)}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={styles.savTotBig}>RM{money(total)}</Text>
+        <Ionicons name="chevron-forward" size={18} color={C.faint} />
+      </View>
+      {kept > 0 ? (
+        <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12, marginTop: 2 }} numberOfLines={1}>RM{money(inGoals)} in goals · RM{money(kept)} kept in categories</Text>
+      ) : null}
       {total > 0 ? (
         <>
           <View style={styles.savBar}>
-            {funded.map((g) => (<View key={g.id} style={{ flex: g.saved, backgroundColor: g.color }} />))}
+            {slices.map((s) => (<View key={s.key} style={{ flex: s.amount, backgroundColor: s.color }} />))}
           </View>
           <View style={styles.savLegend}>
-            {funded.map((g) => (
-              <View key={g.id} style={styles.savLegendItem}>
-                <View style={[styles.legendDot, { backgroundColor: g.color }]} />
-                <Text style={styles.savLegendT} numberOfLines={1}>{g.name} <Text style={{ color: C.muted, fontWeight: '600' }}>RM{money(g.saved)}</Text></Text>
+            {shown.map((s) => (
+              <View key={s.key} style={styles.savLegendItem}>
+                <View style={[styles.legendDot, { backgroundColor: s.color }]} />
+                <Text style={styles.savLegendT} numberOfLines={1}>{s.name}</Text>
+                <Text style={styles.savLegendAmt}>RM{money(s.amount)}</Text>
               </View>
             ))}
           </View>
+          <Text style={styles.savMore}>{more > 0 ? `+${more} more · tap for details ›` : 'Tap for details ›'}</Text>
         </>
       ) : (
         <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12.5, marginTop: 6 }}>Tap a goal below and add savings to start your total.</Text>
       )}
-    </Card>
+    </PressableScale>
   );
 }
 
