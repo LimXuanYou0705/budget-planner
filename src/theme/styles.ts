@@ -196,7 +196,7 @@ const makeStyles = () => StyleSheet.create({
   monthRowHead: { fontSize: 11, fontWeight: '800', color: C.muted, textTransform: 'uppercase', letterSpacing: 0.3 },
   detailSplitL: { fontSize: 11.5, fontWeight: '600', color: C.muted },
   detailSplitV: { fontSize: 13.5, fontWeight: '800', color: C.ink, marginTop: 2, fontVariant: ['tabular-nums'] },
-  catSaveAmt: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'], flexShrink: 0, marginLeft: 10 },
+  catSaveAmt: { fontSize: 14, fontWeight: '800', color: C.ink, fontVariant: ['tabular-nums'], flexShrink: 0, marginLeft: 10 },
   footNote: { textAlign: 'center', color: C.faint, fontSize: 12, fontWeight: '600', marginTop: 22 },
 
   backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(24,22,40,0.42)' },
