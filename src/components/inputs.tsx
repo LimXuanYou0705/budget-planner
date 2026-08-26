@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Pressable, Modal, Keyboard, Platform } from 'react-native';
+import { View, Pressable, Modal, Keyboard, Platform, TextInput } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Reanimated, { useSharedValue, useAnimatedStyle, useAnimatedScrollHandler, withTiming, withSpring, runOnJS, Easing as REasing } from 'react-native-reanimated';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -115,6 +115,21 @@ function SheetShell({ visible, onClose, children }: any) {
         </View>
       </GestureHandlerRootView>
     </Modal>
+  );
+}
+
+// Inline search box used at the top of picker sheets (icons, categories).
+function SearchField({ value, onChange, placeholder }: { value: string; onChange: (s: string) => void; placeholder: string }) {
+  return (
+    <View style={[styles.field, { marginTop: 14, gap: 8 }]}>
+      <Ionicons name="search" size={16} color={C.muted} />
+      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={C.faint} style={styles.fieldInline} autoCorrect={false} />
+      {value ? (
+        <Pressable onPress={() => onChange('')} hitSlop={8}>
+          <Ionicons name="close-circle" size={16} color={C.faint} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -356,4 +371,4 @@ function DateField({ value, onChange, compact, hero, min, max, label }: DateFiel
   );
 }
 
-export { SheetShell, MonthPickerSheet, MonthBar, CalcPad, AmountField, DateField };
+export { SheetShell, SearchField, MonthPickerSheet, MonthBar, CalcPad, AmountField, DateField };

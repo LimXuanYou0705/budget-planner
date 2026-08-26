@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { View, Pressable, TextInput } from 'react-native';
+import { View, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, tint } from '../../theme';
@@ -8,7 +8,7 @@ import { tick } from '../lib/format';
 import { categoriesByRecency } from '../lib/categoryOrder';
 import { useStore } from '../../store';
 import { Text } from './primitives';
-import { SheetShell } from './inputs';
+import { SheetShell, SearchField } from './inputs';
 
 // One square tile in a category grid: icon on a tinted pad, name beneath.
 function CategoryTile({ icon, color, name, on, dashed, onPress }: { icon: string; color: string; name: string; on: boolean; dashed?: boolean; onPress: () => void }) {
@@ -35,9 +35,6 @@ type Props = {
 // One button showing the chosen category. Tapping it opens a vertical grid of
 // every category, most recently used first, plus "No category" and "New".
 // Shared by the Add screen, the Edit transaction sheet and the Recurring sheet.
-// Below this many categories the grid is scannable at a glance; above it a search box helps.
-const SEARCH_FROM = 8;
-
 function CategoryPicker({ value, onChange, onCreate }: Props) {
   const { state } = useStore();
   const [open, setOpen] = useState(false);
@@ -73,17 +70,7 @@ function CategoryPicker({ value, onChange, onCreate }: Props) {
         <Text style={styles.sheetTitle}>Pick a category</Text>
         <Text style={styles.sheetSub}>Your most recent choices come first.</Text>
 
-        {ordered.length >= SEARCH_FROM ? (
-          <View style={[styles.field, { marginTop: 14, gap: 8 }]}>
-            <Ionicons name="search" size={16} color={C.muted} />
-            <TextInput value={query} onChangeText={setQuery} placeholder="Search categories" placeholderTextColor={C.faint} style={styles.fieldInline} autoCorrect={false} />
-            {query ? (
-              <Pressable onPress={() => setQuery('')} hitSlop={8}>
-                <Ionicons name="close-circle" size={16} color={C.faint} />
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
+        <SearchField value={query} onChange={setQuery} placeholder="Search categories" />
 
         <View style={[styles.pickerGrid, { marginTop: 16 }]}>
           {shown.map((c) => (

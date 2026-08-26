@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { View, Pressable, TextInput } from 'react-native';
+import { View, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, tint } from '../../theme';
@@ -8,7 +8,7 @@ import { tick } from '../lib/format';
 import { searchIcons } from '../lib/icons';
 import type { MciName } from '../lib/icons';
 import { Text } from './primitives';
-import { SheetShell } from './inputs';
+import { SheetShell, SearchField } from './inputs';
 
 type Props = {
   visible: boolean;
@@ -29,22 +29,7 @@ function IconPickerSheet({ visible, value, color, onPick, onClose }: Props) {
     <SheetShell visible={visible} onClose={onClose}>
       <Text style={styles.sheetTitle}>Choose an icon</Text>
 
-      <View style={[styles.field, { marginTop: 14, gap: 8 }]}>
-        <Ionicons name="search" size={16} color={C.muted} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search icons"
-          placeholderTextColor={C.faint}
-          style={styles.fieldInline}
-          autoCorrect={false}
-        />
-        {query ? (
-          <Pressable onPress={() => setQuery('')} hitSlop={8}>
-            <Ionicons name="close-circle" size={16} color={C.faint} />
-          </Pressable>
-        ) : null}
-      </View>
+      <SearchField value={query} onChange={setQuery} placeholder="Search icons" />
 
       {groups.length === 0 ? (
         <Text style={styles.subHint}>No icons match "{query}".</Text>
