@@ -18,11 +18,13 @@ A private, offline-first personal budgeting app for tracking income, expenses, a
 - 🕰️ **Budget history** — change a budget from any month; earlier months keep what they had
 - 🏦 **Categories keep what they don't spend** — unspent budget stays with its category month after month, ready for a bigger buy; it counts toward Total saved
 - 🎯 **Savings goals** — emergency fund, investments, and sinking funds (with monthly targets)
-- ✨ **Auto-save leftover** — sweeps each finished month's leftover into savings automatically
+- ✨ **Auto-save at month end** — income that no budget claimed is moved into your Savings goal automatically
 - 🔁 **Recurring bills** — auto-posted each month on their due day
 - 💰 **Malaysian salary calculator** — EPF / SOCSO / EIS / PCB deductions
-- 📈 **Insights** — spending & savings trends, category donut, filter transactions by category and date range
+- 📈 **Insights** — Spending and Savings views: trends, a donut of where the money went / where your savings sit, and transactions filterable by category and date range
+- 🔎 **Category detail** — tap a category to see this month's spend vs budget, what it has kept, its budget history and its transactions
 - ⚡ **Fast logging** — category picker remembers your most recent choices; 250+ icons and 50+ colours to tell categories apart
+- 🧭 **Stays tidy as you grow** — collapsible sections, a five-category preview with "Show all", and every sheet drags down to close
 - 🗓️ **Any-day logging** — record transactions on past days, not just today
 - 🌗 **Light & dark themes** — follows the system, or pick your own
 - 💾 **Local backup & restore** — export/import your data as JSON, no cloud required
@@ -42,13 +44,23 @@ npx expo start
 
 Then scan the QR code with **Expo Go**, or press `a` (Android) / `i` (iOS).
 
-Run the unit tests (pure logic: budget maths, calculator, category ordering) with:
+Run the unit tests (pure logic: kept-budget maths, the month-end sweep, the data migration, calculator parsing, category ordering) with:
 
 ```bash
 npm test
 ```
 
-In development builds, **Profile → Load sample data (dev)** fills the app with five months of example data.
+In development builds, **Profile → Load sample data (dev)** fills the app with five months of example data. It never appears in a release build.
+
+## 💡 How savings are counted
+
+- Each category has a monthly budget. **Whatever it doesn't spend in a finished month stays with that category** ("kept"), so next month it has its budget *plus* what it kept. A RM150 Shopping budget untouched in June and July gives RM450 to spend in August — log the purchase as Shopping, nothing extra to do.
+- A category never goes into debt: spending past budget + kept is covered by that month's unassigned income, and it restarts at zero.
+- **Total saved = money in goals + budget kept by categories.** Home, Budget and Insights all show the same figure.
+- At month end, only the income that **no budget claimed** is moved into your Savings goal. Your own goal contributions are separate and never touched.
+- Budgets keep a history: change a budget "from" a month and earlier months keep their old figure.
+
+Upgrading from a version before 1.1.0? On first launch the app moves past leftovers that the old rule had swept into the Savings goal back into "kept in categories". Total saved is unchanged — only the split is. Back up first (Profile → Back up data) as a precaution.
 
 ## 🗂️ Project structure
 
@@ -62,14 +74,15 @@ store.tsx             # app state + persistence (AsyncStorage), reducer + select
 salary.ts             # EPF / SOCSO / EIS / PCB salary calculator
 DonutChart.tsx        # standalone donut chart
 src/
-  lib/                # pure logic: money/date/calculator helpers, budget-savings maths,
-                      #   category ordering, icon & colour catalogues, sample data
+  lib/                # pure logic: money/date/calculator helpers, kept-budget maths (kept.ts),
+                      #   category ordering, icon & colour catalogues, persisted UI prefs, sample data
   lib/__tests__/      # Jest unit tests for the above
   theme/styles.ts     # StyleSheet + theme context (rebuilt on theme change)
-  components/         # shared UI: primitives, inputs, charts, flip card, pickers
-                      #   (category, icon, colour, date range), filter bar, dialog
+  components/         # shared UI: primitives, inputs, charts, flip card, collapsible section,
+                      #   pickers (category, icon, colour, date range), filter bar, dialog
   screens/            # Home, Budget, Add, Insights, Profile, Transactions
-  sheets/             # bottom-sheet modals (income, category, goal, …)
+  sheets/             # bottom-sheet modals: income, category, category detail, goal,
+                      #   savings detail, recurring, transaction, welcome
   app/                # Root, TabBar, ErrorBoundary
 ```
 
