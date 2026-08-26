@@ -1,15 +1,20 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { View, ScrollView } from 'react-native';
+import { View, ScrollView, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
-import { monthKey } from '../lib/format';
+import { monthKey, tick } from '../lib/format';
+import { usePersistedState } from '../lib/usePersistedState';
 import { useStore, totalBudgeted, savingsForMonth, savedInMonth, budgetAt } from '../../store';
-import { PressableScale, Card, GButton, EmptyState, SectionHeader, Bar, Text } from '../components/primitives';
+import { PressableScale, Card, GButton, EmptyState, Bar, Text } from '../components/primitives';
 import { SavingsTotalCard } from '../components/charts';
 import { CategorySavingsCard } from '../components/CategorySavingsCard';
+import { CollapsibleSection } from '../components/CollapsibleSection';
+
+// how many categories show before "Show all"
+const CAT_PREVIEW = 5;
 import { ContributeSheet } from '../sheets/ContributeSheet';
 
 function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurring, openGoal, month, jump, onJumped }: any) {
@@ -32,6 +37,21 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
     }
     return { spentByCat: map, uncatSpent: uncat };
   }, [state.transactions, ym]);
+  // Categories that need attention first: over budget, then closest to the
+  // limit, then by name. Only the top few show until you ask for all — the
+  // page shouldn't grow a screen taller every time you add a category.
+  const sortedCats = useMemo(() => {
+    const rows = state.categories.map((c) => {
+      const sp = spentByCat.get(c.id) ?? 0;
+      const budget = budgetAt(c, ym);
+      const ratio = budget > 0 ? sp / budget : sp > 0 ? 2 : -1; // unbudgeted spend sorts high, idle no-budget last
+      return { c, sp, budget, ratio };
+    });
+    return rows.sort((a, b) => b.ratio - a.ratio || a.c.name.localeCompare(b.c.name));
+  }, [state.categories, spentByCat, ym]);
+  const [showAllCats, setShowAllCats] = usePersistedState<boolean>('budget.showAllCategories', false);
+  const visibleCats = showAllCats ? sortedCats : sortedCats.slice(0, CAT_PREVIEW);
+  const hiddenCount = sortedCats.length - visibleCats.length;
   // shortcuts from Home can jump straight to a section (Goals / Recurring)
   const scrollRef = useRef<ScrollView>(null);
   const yRef = useRef<{ [k: string]: number }>({});
@@ -76,9 +96,7 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
         <Text style={[styles.assignLabel, { color: assignColor }]}>{assignLabel}</Text>
       </LinearGradient>
 
-      <View onLayout={(e) => { yRef.current.goals = e.nativeEvent.layout.y; }}>
-        <SectionHeader title="Savings & Goals" action={hasGoals ? '+ Add' : undefined} onAction={() => openGoal()} />
-      </View>
+      <CollapsibleSection title="Savings & Goals" storageKey="goals" count={hasGoals ? state.goals.length : undefined} action={hasGoals ? '+ Add' : undefined} onAction={() => openGoal()} onLayout={(y) => { yRef.current.goals = y; }}>
       {hasGoals ? <SavingsTotalCard goals={state.goals} total={totalSaved} thisMonth={saved} /> : null}
       {hasGoals ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 2, paddingHorizontal: 2 }}>
@@ -107,13 +125,11 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
           <EmptyState icon="trophy-outline" title="No goals yet" sub="Save toward an Emergency Fund, Road Tax, or a trip." cta="Create a goal" onPress={() => openGoal()} />
         </Card>
       )}
+      </CollapsibleSection>
 
-      <SectionHeader title="Categories" action={hasCats ? '+ Add' : undefined} onAction={() => openCategory()} />
+      <CollapsibleSection title="Categories" storageKey="categories" count={hasCats ? state.categories.length : undefined} action={hasCats ? '+ Add' : undefined} onAction={() => openCategory()}>
       {hasCats ? (
-        state.categories.map((c) => {
-          const sp = spentByCat.get(c.id) ?? 0;
-          // the budget that applied in the month being viewed, not necessarily today's
-          const budget = budgetAt(c, ym);
+        visibleCats.map(({ c, sp, budget }) => {
           const noBudget = budget === 0;
           const over = sp > budget && budget > 0;
           const unbudgeted = noBudget && sp > 0;
@@ -150,6 +166,12 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
           />
         </Card>
       )}
+      {hiddenCount > 0 || (showAllCats && sortedCats.length > CAT_PREVIEW) ? (
+        <Pressable onPress={() => { tick(); setShowAllCats((v) => !v); }} style={[styles.showAllBtn, shadow.sm]}>
+          <Text style={styles.showAllT}>{showAllCats ? 'Show less' : `Show all ${sortedCats.length}`}</Text>
+          <Ionicons name={showAllCats ? 'chevron-up' : 'chevron-down'} size={14} color={C.primary} />
+        </Pressable>
+      ) : null}
 
       {uncatSpent > 0 ? (
         <View style={[styles.catCard, shadow.sm]}>
@@ -171,10 +193,9 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
       <View style={{ marginTop: 18 }}>
         <GButton label="Add category" icon="add" onPress={() => openCategory()} />
       </View>
+      </CollapsibleSection>
 
-      <View onLayout={(e) => { yRef.current.recurring = e.nativeEvent.layout.y; }}>
-        <SectionHeader title="Recurring" />
-      </View>
+      <CollapsibleSection title="Recurring" storageKey="recurring" count={state.recurring.length || undefined} onLayout={(y) => { yRef.current.recurring = y; }}>
       {state.recurring.length > 0 ? (
         state.recurring.map((r) => {
           const cat = state.categories.find((c) => c.id === r.categoryId);
@@ -202,6 +223,7 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
       <View style={{ marginTop: 18 }}>
         <GButton label="Add recurring" icon="add" onPress={() => openRecurring()} />
       </View>
+      </CollapsibleSection>
     </ScrollView>
     <ContributeSheet goalId={contribId} month={month} onClose={() => setContribId(null)} openEdit={(id) => { setContribId(null); openGoal(id); }} />
     </>

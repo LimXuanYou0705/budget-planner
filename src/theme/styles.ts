@@ -57,6 +57,10 @@ const makeStyles = () => StyleSheet.create({
   section: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 26, marginBottom: 12, marginHorizontal: 4 },
   sectionT: { fontSize: 17, fontWeight: '800', color: C.ink, letterSpacing: -0.2 },
   sectionA: { fontSize: 13.5, color: C.primary, fontWeight: '700' },
+  sectionToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
+  sectionCount: { fontSize: 11.5, fontWeight: '800', color: C.muted, backgroundColor: C.line, paddingHorizontal: 7, paddingVertical: 1, borderRadius: 999, overflow: 'hidden' },
+  showAllBtn: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 9, paddingHorizontal: 16, borderRadius: 999, backgroundColor: C.card, marginTop: 2, marginBottom: 6 },
+  showAllT: { fontSize: 13, fontWeight: '700', color: C.primary },
 
   card: { backgroundColor: C.card, borderRadius: 22, padding: 18, ...shadow.sm },
   cardTitle: { fontSize: 15, fontWeight: '800', color: C.ink, marginBottom: 16 },
