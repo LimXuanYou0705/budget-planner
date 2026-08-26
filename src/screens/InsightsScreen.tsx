@@ -1,13 +1,13 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { View, ScrollView, Pressable, StyleSheet } from 'react-native';
+import { View, ScrollView, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors as C, gradient as G, shadow, money } from '../../theme';
 import { styles } from '../theme/styles';
-import { monthKey, monthStartTs, monthEndTs, MONTHS, SHORT, tick } from '../lib/format';
+import { monthKey, monthStartTs, monthEndTs, SHORT, tick } from '../lib/format';
 import { useStore, savingsForMonth, goalsTotal } from '../../store';
 import type { Txn } from '../../store';
-import { keptSeries, keptTotalBefore } from '../lib/kept';
+import { keptSeries, keptTotalBefore, keptBefore } from '../lib/kept';
 import { SavingsDetailSheet } from '../sheets/SavingsDetailSheet';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
 import { TrendsChart } from '../components/charts';
@@ -44,26 +44,41 @@ function SavingsSplit({ inGoals, kept, onDetails }: { inGoals: number; kept: num
   );
 }
 
-// Per-month savings breakdown — how much you set aside each of the last 6 months
-// (only months with any savings), newest first. Answers "how much did I save last month?".
-function SavingsBreakdown() {
+// Where your savings sit, as a donut: one slice per goal plus one per category
+// holding kept budget — the same picture the spending donut gives for expenses.
+const DONUT_LEGEND_MAX = 6;
+
+function SavingsDonut() {
   const { state } = useStore();
-  const rows = useMemo(() => {
+  const slices = useMemo(() => {
     const cur = monthKey(Date.now());
-    const out: { key: number; amt: number }[] = [];
-    for (let i = 0; i < 6; i++) { const k = cur - i; const amt = savingsForMonth(state, k); if (amt > 0) out.push({ key: k, amt }); }
-    return out;
-  }, [state.savings]);
-  if (rows.length === 0) return null;
+    const series = keptSeries(state, cur - 1);
+    const out = state.goals
+      .filter((g) => g.saved > 0)
+      .map((g) => ({ key: `g-${g.id}`, label: g.name, color: g.color, amount: g.saved, sub: g.kind === 'sinking' ? 'sinking fund' : 'goal' }));
+    for (const c of state.categories) {
+      const kept = keptBefore(series, c.id, cur);
+      if (kept > 0) out.push({ key: `c-${c.id}`, label: c.name, color: c.color, amount: kept, sub: 'kept budget' });
+    }
+    return out.sort((a, b) => b.amount - a.amount);
+  }, [state.goals, state.categories, state.transactions, state.incomeHistory]);
+  if (slices.length === 0) return null;
   return (
     <View style={{ marginTop: 14 }}>
-      <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 2 }}>Saved by month</Text>
-      {rows.map((r) => (
-        <View key={r.key} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line }}>
-          <Text style={{ color: C.inkSoft, fontWeight: '700', fontSize: 13.5 }}>{MONTHS[((r.key % 12) + 12) % 12]} {Math.floor(r.key / 12)}</Text>
-          <Text style={{ color: C.positive, fontWeight: '800', fontSize: 13.5 }}>+RM{money(r.amt)}</Text>
-        </View>
-      ))}
+      <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted, marginBottom: 6 }}>Where it sits</Text>
+      <DonutChart data={slices} size={190} format={(n) => `RM${money(n)}`} centerLabel="Saved" inkColor={C.ink} mutedColor={C.muted} />
+      <View style={{ marginTop: 10 }}>
+        {slices.slice(0, DONUT_LEGEND_MAX).map((s) => (
+          <View key={s.key} style={styles.legendRow}>
+            <View style={[styles.legendDot, { backgroundColor: s.color }]} />
+            <Text style={styles.legendName} numberOfLines={1}>{s.label} <Text style={{ color: C.muted, fontWeight: '600' }}>· {s.sub}</Text></Text>
+            <Text style={styles.legendAmt}>RM{money(s.amount)}</Text>
+          </View>
+        ))}
+        {slices.length > DONUT_LEGEND_MAX ? (
+          <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600' }}>+{slices.length - DONUT_LEGEND_MAX} more in Details</Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -93,7 +108,7 @@ function SavingsInsights({ month, setMonth }: any) {
       <View style={{ marginTop: 8 }}>
         <TrendsChart data={trend} selected={month} onSelect={setMonth} />
       </View>
-      <SavingsBreakdown />
+      <SavingsDonut />
       <SavingsDetailSheet visible={detailsOpen} month={month} onClose={() => setDetailsOpen(false)} />
     </Card>
   );
@@ -165,7 +180,7 @@ function TrendsCard({ month, setMonth }: any) {
           <View style={{ marginTop: 6 }}>
             <TrendsChart data={saveTrend} selected={month} onSelect={setMonth} />
           </View>
-          <SavingsBreakdown />
+          <SavingsDonut />
           <SavingsDetailSheet visible={detailsOpen} month={month} onClose={() => setDetailsOpen(false)} />
         </View>
       )}

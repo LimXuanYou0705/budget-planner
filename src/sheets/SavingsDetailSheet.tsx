@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors as C, money, tint } from '../../theme';
 import { styles } from '../theme/styles';
-import { monthKey, monthLabel, SHORT } from '../lib/format';
+import { monthKey, SHORT } from '../lib/format';
 import { keptSeries, keptBefore, keptTotalBefore } from '../lib/kept';
 import { useStore, goalsTotal, savedInMonth } from '../../store';
 import { Text } from '../components/primitives';
@@ -11,10 +11,8 @@ import { SheetShell } from '../components/inputs';
 
 type Props = { visible: boolean; month: number; onClose: () => void };
 
-const MONTHS_BACK = 6;
-
-// Everything behind the "Total saved" figure: where the money sits (goals vs
-// budget kept by categories) and how it built up month by month.
+// Everything behind the "Total saved" figure: where the money sits — each goal,
+// and each category holding budget it kept.
 function SavingsDetailSheet({ visible, month, onClose }: Props) {
   const { state } = useStore();
   const cur = monthKey(Date.now());
@@ -27,19 +25,8 @@ function SavingsDetailSheet({ visible, month, onClose }: Props) {
       .map((c) => ({ category: c, kept: keptBefore(series, c.id, cur) }))
       .filter((r) => r.kept > 0)
       .sort((a, b) => b.kept - a.kept);
-    // last months, newest first: what you added, what month-end swept, how kept moved
-    const months = [];
-    for (let i = 0; i < MONTHS_BACK; i++) {
-      const m = cur - i;
-      let own = 0;
-      let swept = 0;
-      for (const e of state.savings) if (e.month === m) { if (e.source === 'sweep') swept += e.amount; else own += e.amount; }
-      const keptChange = m <= cur - 1 ? (series.totals.get(m) ?? 0) - (series.totals.get(m - 1) ?? 0) : null;
-      if (own === 0 && swept === 0 && !keptChange) continue;
-      months.push({ m, own, swept, keptChange });
-    }
-    return { inGoals, kept, total: inGoals + kept, keptRows, months };
-  }, [state.goals, state.savings, state.categories, state.transactions, state.incomeHistory, cur]);
+    return { inGoals, kept, total: inGoals + kept, keptRows };
+  }, [state.goals, state.categories, state.transactions, state.incomeHistory, cur]);
 
   const goals = [...state.goals].sort((a, b) => b.saved - a.saved);
 
@@ -106,32 +93,6 @@ function SavingsDetailSheet({ visible, month, onClose }: Props) {
         </>
       ) : null}
 
-      {data.months.length > 0 ? (
-        <>
-          <Text style={styles.fieldLabel}>Month by month</Text>
-          <View style={styles.detailList}>
-            <View style={[styles.monthRow, { paddingBottom: 6 }]}>
-              <Text style={[styles.monthRowL, styles.monthRowHead]}>Month</Text>
-              <Text style={[styles.monthRowV, styles.monthRowHead]}>You added</Text>
-              <Text style={[styles.monthRowV, styles.monthRowHead]}>Month-end</Text>
-              <Text style={[styles.monthRowV, styles.monthRowHead]}>Kept</Text>
-            </View>
-            {data.months.map((r) => (
-              <View key={r.m} style={[styles.monthRow, { borderTopWidth: 1, borderTopColor: C.line }]}>
-                <Text style={styles.monthRowL} numberOfLines={1}>{monthLabel(r.m)}</Text>
-                <Text style={styles.monthRowV}>{r.own > 0 ? `+${money(r.own)}` : '–'}</Text>
-                <Text style={styles.monthRowV}>{r.swept > 0 ? `+${money(r.swept)}` : r.m === cur ? 'pending' : '–'}</Text>
-                <Text style={[styles.monthRowV, r.keptChange != null && r.keptChange < 0 && { color: C.danger }, r.keptChange != null && r.keptChange > 0 && { color: C.positive }]}>
-                  {r.keptChange == null ? 'pending' : r.keptChange === 0 ? '–' : `${r.keptChange > 0 ? '+' : '−'}${money(Math.abs(r.keptChange))}`}
-                </Text>
-              </View>
-            ))}
-          </View>
-          <Text style={styles.fieldHint}>
-            "You added" is what you put into goals yourself. "Month-end" is the income no budget claimed, moved to Savings automatically. "Kept" is how much the categories' unspent budget grew or shrank.
-          </Text>
-        </>
-      ) : null}
     </SheetShell>
   );
 }
