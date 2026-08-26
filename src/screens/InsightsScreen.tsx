@@ -8,6 +8,7 @@ import { monthKey, monthStartTs, monthEndTs, MONTHS, SHORT, tick } from '../lib/
 import { useStore, savingsForMonth, goalsTotal } from '../../store';
 import type { Txn } from '../../store';
 import { keptSeries, keptTotalBefore } from '../lib/kept';
+import { SavingsDetailSheet } from '../sheets/SavingsDetailSheet';
 import { Card, EmptyState, TxnRow, Text } from '../components/primitives';
 import { TrendsChart } from '../components/charts';
 import { MonthBar } from '../components/inputs';
@@ -23,8 +24,24 @@ function useTotalSaved() {
   const { state } = useStore();
   return useMemo(() => {
     const cur = monthKey(Date.now());
-    return goalsTotal(state) + keptTotalBefore(keptSeries(state, cur - 1), cur);
+    const inGoals = goalsTotal(state);
+    const kept = keptTotalBefore(keptSeries(state, cur - 1), cur);
+    return { inGoals, kept, total: inGoals + kept };
   }, [state.goals, state.categories, state.transactions, state.incomeHistory]);
+}
+
+// One-line split under a savings total, with a link to the full breakdown sheet.
+function SavingsSplit({ inGoals, kept, onDetails }: { inGoals: number; kept: number; onDetails: () => void }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, gap: 10 }}>
+      <Text style={{ fontSize: 12, fontWeight: '600', color: C.muted, flexShrink: 1 }} numberOfLines={1}>
+        RM{money(inGoals)} in goals{kept > 0 ? ` · RM${money(kept)} kept in categories` : ''}
+      </Text>
+      <Pressable onPress={() => { tick(); onDetails(); }} hitSlop={8}>
+        <Text style={{ color: C.primary, fontWeight: '700', fontSize: 12.5 }}>Details ›</Text>
+      </Pressable>
+    </View>
+  );
 }
 
 // Per-month savings breakdown — how much you set aside each of the last 6 months
@@ -53,7 +70,8 @@ function SavingsBreakdown() {
 
 function SavingsInsights({ month, setMonth }: any) {
   const { state } = useStore();
-  const total = useTotalSaved();
+  const { inGoals, kept, total } = useTotalSaved();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const trend = useMemo(() => {
     const cur = monthKey(Date.now());
     const arr: { key: number; label: string; total: number }[] = [];
@@ -71,10 +89,12 @@ function SavingsInsights({ month, setMonth }: any) {
       <Text style={{ fontSize: 26, fontWeight: '800', color: C.ink, marginTop: 4, letterSpacing: -0.5 }}>
         RM{money(total)} <Text style={{ fontSize: 13, fontWeight: '700', color: C.muted }}>saved in total</Text>
       </Text>
+      <SavingsSplit inGoals={inGoals} kept={kept} onDetails={() => setDetailsOpen(true)} />
       <View style={{ marginTop: 8 }}>
         <TrendsChart data={trend} selected={month} onSelect={setMonth} />
       </View>
       <SavingsBreakdown />
+      <SavingsDetailSheet visible={detailsOpen} month={month} onClose={() => setDetailsOpen(false)} />
     </Card>
   );
 }
@@ -104,7 +124,8 @@ function TrendsCard({ month, setMonth }: any) {
     return arr;
   }, [state.savings]);
 
-  const savedTotal = useTotalSaved();
+  const { inGoals, kept, total: savedTotal } = useTotalSaved();
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const saveThisMonth = savingsForMonth(state, month);
   const isSpend = view === 'spending';
 
@@ -140,10 +161,12 @@ function TrendsCard({ month, setMonth }: any) {
           <Text style={{ fontSize: 22, fontWeight: '800', color: C.ink, marginTop: 3, letterSpacing: -0.5 }}>
             RM{money(savedTotal)} <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.muted }}>saved in total</Text>
           </Text>
+          <SavingsSplit inGoals={inGoals} kept={kept} onDetails={() => setDetailsOpen(true)} />
           <View style={{ marginTop: 6 }}>
             <TrendsChart data={saveTrend} selected={month} onSelect={setMonth} />
           </View>
           <SavingsBreakdown />
+          <SavingsDetailSheet visible={detailsOpen} month={month} onClose={() => setDetailsOpen(false)} />
         </View>
       )}
     </Card>

@@ -17,6 +17,7 @@ import { CollapsibleSection } from '../components/CollapsibleSection';
 // how many categories show before "Show all"
 const CAT_PREVIEW = 5;
 import { ContributeSheet } from '../sheets/ContributeSheet';
+import { SavingsDetailSheet } from '../sheets/SavingsDetailSheet';
 
 function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurring, openGoal, month, jump, onJumped }: any) {
   const { state } = useStore();
@@ -30,6 +31,7 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
   // kept-in-categories total as of this month, for the Total saved card
   const keptTotal = useMemo(() => keptTotalBefore(keptSeries(state, ym - 1), ym), [state.categories, state.transactions, state.incomeHistory, ym]);
   const [contribId, setContribId] = useState<string | null>(null);
+  const [savingsOpen, setSavingsOpen] = useState(false);
   const { spentByCat, uncatSpent } = useMemo(() => {
     const map = new Map<string, number>();
     let uncat = 0;
@@ -103,7 +105,7 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
       </LinearGradient>
 
       <CollapsibleSection title="Savings & Goals" storageKey="goals" count={hasGoals ? state.goals.length : undefined} action={hasGoals ? '+ Add' : undefined} onAction={() => openGoal()} onLayout={(y) => { yRef.current.goals = y; }}>
-      {hasGoals ? <SavingsTotalCard goals={state.goals} inGoals={inGoals} kept={keptTotal} thisMonth={saved} /> : null}
+      {hasGoals ? <SavingsTotalCard goals={state.goals} inGoals={inGoals} kept={keptTotal} thisMonth={saved} onPress={() => setSavingsOpen(true)} /> : null}
       {hasGoals ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 2, paddingHorizontal: 2 }}>
           {state.goals.map((g) => {
@@ -237,6 +239,7 @@ function BudgetScreen({ openIncome, openCategory, openCategoryDetail, openRecurr
       </CollapsibleSection>
     </ScrollView>
     <ContributeSheet goalId={contribId} month={month} onClose={() => setContribId(null)} openEdit={(id) => { setContribId(null); openGoal(id); }} />
+    <SavingsDetailSheet visible={savingsOpen} month={ym} onClose={() => setSavingsOpen(false)} />
     </>
   );
 }
