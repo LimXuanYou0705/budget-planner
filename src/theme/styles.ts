@@ -171,8 +171,11 @@ const makeStyles = () => StyleSheet.create({
   histSub: { fontSize: 11.5, fontWeight: '600', color: C.muted, marginTop: 1 },
   histAmt: { fontSize: 14.5, fontWeight: '800', color: C.ink },
   histIconBtn: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: C.bg },
-  savTotLabel: { fontSize: 11.5, fontWeight: '800', color: C.muted, letterSpacing: 0.4 },
-  savTotDelta: { fontSize: 12.5, fontWeight: '800', color: C.positive },
+  // header row of the savings cards: label left, a short status right. The
+  // label keeps its width; the status shrinks and ellipsises so they never meet.
+  savTotHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  savTotLabel: { fontSize: 11.5, fontWeight: '800', color: C.muted, letterSpacing: 0.4, flexShrink: 0 },
+  savTotDelta: { fontSize: 12.5, fontWeight: '800', color: C.positive, flexShrink: 1, textAlign: 'right' },
   savTotBig: { fontSize: 30, fontWeight: '800', color: C.ink, marginTop: 2, letterSpacing: -0.5 },
   savBar: { flexDirection: 'row', height: 10, borderRadius: 6, overflow: 'hidden', marginTop: 12, backgroundColor: C.line },
   savLegend: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 },

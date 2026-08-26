@@ -67,9 +67,9 @@ function SavingsTotalCard({ goals, inGoals, kept, thisMonth }: { goals: Goal[]; 
   const total = inGoals + kept;
   return (
     <Card style={{ marginBottom: 12 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <View style={styles.savTotHead}>
         <Text style={styles.savTotLabel}>TOTAL SAVED</Text>
-        {thisMonth > 0 ? <Text style={styles.savTotDelta}>+RM{money(thisMonth)} this month</Text> : null}
+        {thisMonth > 0 ? <Text style={styles.savTotDelta} numberOfLines={1}>+RM{money(thisMonth)} this month</Text> : null}
       </View>
       <Text style={styles.savTotBig}>RM{money(total)}</Text>
       {kept > 0 ? (

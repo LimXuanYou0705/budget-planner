@@ -37,9 +37,9 @@ function CategorySavingsCard({ month }: { month: number }) {
 
   return (
     <Card style={{ marginTop: 4, marginBottom: 12 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <View style={styles.savTotHead}>
         <Text style={styles.savTotLabel}>KEPT IN CATEGORIES</Text>
-        <Text style={[styles.savTotDelta, { color: C.muted }]}>going into {monthLabel(month)}</Text>
+        <Text style={[styles.savTotDelta, { color: C.muted }]} numberOfLines={1}>into {monthLabel(month)}</Text>
       </View>
       <Text style={styles.savTotBig}>RM{money(rows.total)}</Text>
       <Text style={{ color: C.muted, fontWeight: '600', fontSize: 12, marginTop: 2, lineHeight: 17 }}>
